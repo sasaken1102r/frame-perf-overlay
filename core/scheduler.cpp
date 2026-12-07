@@ -24,10 +24,15 @@ bool readsDeltas(size_t index) {
            index == indexOf(SourceId::Processes) || index == indexOf(SourceId::SelfCost);
 }
 
-/** @return true if only a full (non-compact) card shows the source's metrics: General's Uptime, App and HUD cost rows */
+static_assert(kSourceCount <= 32, "pinnedMask_ has a bit per source");
+
+/**
+ * @return true if only a full (non-compact) card shows the source's metrics: General's Uptime, App, HUD cost,
+ *         Power-off and Crash rows
+ */
 bool fullCardOnly(size_t index) {
     return index == indexOf(SourceId::Uptime) || index == indexOf(SourceId::SelfCost) ||
-           index == indexOf(SourceId::SceneApp);
+           index == indexOf(SourceId::SceneApp) || index == indexOf(SourceId::SessionLog);
 }
 
 bool validSource(SourceId source) {
@@ -81,6 +86,16 @@ void Scheduler::setDemand(const DemandInputs& demand) {
     recompute();
 }
 
+void Scheduler::setPinnedSources(const std::vector<SourceId>& sources) {
+    uint32_t mask = 0;
+    for (SourceId source : sources) {
+        if (validSource(source)) mask |= 1u << indexOf(source);
+    }
+    if (mask == pinnedMask_) return;
+    pinnedMask_ = mask;
+    recompute();
+}
+
 void Scheduler::recompute() {
     ++recomputes_;
     const bool looking = someoneLooking(demand_);
@@ -96,6 +111,8 @@ void Scheduler::recompute() {
                 }
             }
         }
+        // A pinned source (Crash Record's kit) counts one reference of its own, looking or not
+        if (s.interval > 0.0 && (pinnedMask_ & (1u << i))) ++refs;
         if (s.refs == 0 && refs > 0) {
             // Just became active: read on the next runDue, and tell the reader its baseline is stale
             s.nextDue = now_;
@@ -169,9 +186,9 @@ std::string Scheduler::dump(double now) const {
     std::string out;
     char line[256];
     std::snprintf(line, sizeof(line),
-                  "demand: hud_shown=%d hmd_in_use=%d editor_open=%d -> looking=%d "
+                  "demand: hud_shown=%d hmd_in_use=%d editor_open=%d record=%d -> looking=%d "
                   "(recomputed %llu times)\n",
-                  demand_.hudShown, demand_.hmdInUse, demand_.editorOpen,
+                  demand_.hudShown, demand_.hmdInUse, demand_.editorOpen, demand_.record,
                   someoneLooking(demand_), static_cast<unsigned long long>(recomputes_));
     out += line;
     out += "enabled widgets:";

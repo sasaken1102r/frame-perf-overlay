@@ -93,6 +93,10 @@ struct Config {
     DetachedPose detachedPose;  ///< where the Detached panel sits ("detached_pose", written only once placed)
     int detachedCurveDeg = 0;   ///< Detached only: the arc the panel wraps, 0 (flat)..90°, 10° steps
                                 ///< ("detached_curve_deg", written only when not 0)
+    /** Session Record ("session_logs", written only when on): a log per game. Off (the default), the wrist panel's
+     *  reads pause with it; on, the reads go on while the panel is switched on, so a game's log stays whole */
+    bool sessionLogs = false;
+    bool crashRecorder = false;  ///< Crash Record ("crash_recorder", written only when on): the 1 Hz ring on disk
 };
 
 /**

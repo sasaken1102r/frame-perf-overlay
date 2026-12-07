@@ -4,6 +4,8 @@
 #include "vr_overlay.h"
 
 #include <algorithm>
+#include <cstdio>
+#include <ctime>
 
 using frame_perf_overlay::Reason;
 using frame_perf_overlay::SourceId;
@@ -11,6 +13,9 @@ using frame_perf_overlay::WidgetType;
 namespace metric = frame_perf_overlay::metric;
 
 namespace {
+
+/** While PC-streaming, the headset's scene app is vrlink itself: the session is called "PC stream". */
+constexpr const char* kVrlinkAppKey = "vrlink.client";
 
 std::string batteryStatusString(int64_t code) {
     using frame_perf_overlay::BatteryStatus;
@@ -109,11 +114,25 @@ void SensorBridge::readProcesses(double now, bool resumed) {
 void SensorBridge::refreshSceneApp(double now) {
     SceneApp app;
     if (vr_ == nullptr || !vr_->readSceneApp(app)) {
-        for (uint16_t id : {metric::kSceneAppKey, metric::kSceneAppName, metric::kScenePid}) {
+        for (uint16_t id : {metric::kSceneAppKey, metric::kSceneAppName, metric::kScenePid, metric::kSessionId,
+                            metric::kSessionStartUnix}) {
             store_.setNa(id, Reason::NoSteamVr, now);
         }
         return;
     }
+    // The game session the logs follow. pid 0 (the compositor between scenes) parks it; a short detour keeps it.
+    // PC streaming's scene app is vrlink, not the game, so that session is "PC stream" (General's App row keeps
+    // what SteamVR says)
+    const int32_t before = session_.current().id;
+    const std::string sessionName = app.key == kVrlinkAppKey ? std::string("PC stream") : app.name;
+    if (session_.update(app.key, sessionName, static_cast<int64_t>(std::time(nullptr)))) {
+        const frame_perf_overlay::SessionInfo& s = session_.current();
+        std::fprintf(stderr, "[session] %s session %d: %s (%s), scene pid %u\n",
+                     s.id == previousSessionId_ ? "Resumed" : "New", s.id, s.appKey.c_str(),
+                     s.appName.empty() ? "no name" : s.appName.c_str(), app.pid);
+        previousSessionId_ = before;
+    }
+    storeSession(now);
     store_.setI32(metric::kScenePid, static_cast<int32_t>(app.pid), now);
     if (app.key.empty()) {  // the compositor (SteamVR Home) is showing
         store_.setNa(metric::kSceneAppKey, Reason::NotConnected, now);
@@ -126,6 +145,41 @@ void SensorBridge::refreshSceneApp(double now) {
     } else {
         store_.setText(metric::kSceneAppName, app.name, now);
     }
+}
+
+void SensorBridge::storeSession(double now) {
+    const frame_perf_overlay::SessionInfo& s = session_.current();
+    if (s.id == 0) {
+        store_.setNa(metric::kSessionId, Reason::NotConnected, now);
+        store_.setNa(metric::kSessionStartUnix, Reason::NotConnected, now);
+        return;
+    }
+    store_.setI32(metric::kSessionId, s.id, now);
+    store_.setI32(metric::kSessionStartUnix, static_cast<int32_t>(s.startUnix), now);
+}
+
+void SensorBridge::expireSession(double now) {
+    const int32_t id = session_.current().id;
+    const int64_t left = session_.current().leftUnix;
+    if (!session_.expire(static_cast<int64_t>(std::time(nullptr)))) return;
+    const std::time_t leftTime = static_cast<std::time_t>(left);
+    std::tm tm {};
+    localtime_r(&leftTime, &tm);
+    char since[16];
+    std::strftime(since, sizeof(since), "%H:%M:%S", &tm);
+    std::fprintf(stderr, "[session] Session %d ended: no app since %s (%lld s)\n", id, since,
+                 static_cast<long long>(frame_perf_overlay::kSessionDetourSec));
+    previousSessionId_ = 0;
+    storeSession(now);
+}
+
+std::string SensorBridge::sessionText() const {
+    const frame_perf_overlay::SessionInfo& s = session_.current();
+    char line[256];
+    std::snprintf(line, sizeof(line), "session: id %d, app %s (%s), started %lld%s\n", s.id,
+                  s.appKey.empty() ? "-" : s.appKey.c_str(), s.appName.empty() ? "-" : s.appName.c_str(),
+                  static_cast<long long>(s.startUnix), s.leftUnix != 0 ? ", its app is gone" : "");
+    return line;
 }
 
 void SensorBridge::readFrameTiming(double now) {

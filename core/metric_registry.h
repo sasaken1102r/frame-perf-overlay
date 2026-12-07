@@ -59,6 +59,7 @@ enum class SourceId : uint8_t {
     SceneApp,     ///< OpenVR current scene app (also updated on the scene-app event)
     Uptime,       ///< /proc/uptime
     SelfCost,     ///< own CPU time and memory, CPU rails
+    SessionLog,   ///< set once by the session logger at start (last power-off, crash note); never scheduled
     Count,
 };
 
@@ -231,12 +232,18 @@ constexpr uint16_t kCtrlRightCharging = 1103;
 constexpr uint16_t kSceneAppKey = 1104;   ///< short string, e.g. "steam.app.438100" (cut to 31 B)
 constexpr uint16_t kSceneAppName = 1105;  ///< short string, e.g. "VRChat" (cut to 31 B)
 constexpr uint16_t kScenePid = 1106;      ///< i32, 0 = no scene app (the compositor is showing)
-// 1107-1109 are reserved
+// The game session the logs follow (SessionTracker): set with the scene app
+constexpr uint16_t kSessionId = 1107;         ///< i32, random; changes only when the app key changes
+constexpr uint16_t kSessionStartUnix = 1108;  ///< i32, unix seconds
+// 1109 is reserved
 constexpr uint16_t kUptimeS = 1110;  ///< i32, since cold boot, sleep included (/proc/uptime)
 constexpr uint16_t kClock = 1111;  ///< short string, local "YYYY-MM-DD HH:MM:SS"
 constexpr uint16_t kSelfCpuPct = 1112;  ///< this overlay's own CPU, % of one core (all threads)
 constexpr uint16_t kSelfRssMib = 1113;
 constexpr uint16_t kSelfPowerW = 1114;  ///< estimate, shown with "≈": own share of busy CPU × CPU rails (apc0-2)
+// Set once at start by the session logger, whatever the demand (a full General card shows them)
+constexpr uint16_t kLastPowerOff = 1115;  ///< short string: decoded qcom-pon reason ("Normal restart") or raw hex
+constexpr uint16_t kCrashLogNote = 1116;  ///< short string, "Crash log kept (hh:mm)"; N/A NotConnected when none
 }  // namespace metric
 
 /** Values of the per-adapter kNetAdapterBand metric. */
@@ -244,6 +251,30 @@ enum class WifiBand : uint32_t { Unknown = 0, Ghz2_4 = 1, Ghz5 = 2, Ghz6 = 3, Gh
 
 /** Values of metric::kBatteryStatus. */
 enum class BatteryStatus : uint32_t { Unknown = 0, Charging = 1, Discharging = 2, Full = 3, NotCharging = 4 };
+
+/** How a session-log column is summarised and downsampled. */
+enum class LogKind : uint8_t {
+    Gauge,       ///< a level: avg / min / max / p95; downsampled by averaging
+    Count,       ///< events per read (frame.dropped): summed
+    Cumulative,  ///< a counter since the source started: the session's count is last − first
+    Flag,        ///< 0 / 1 (throttle): events = rises to non-zero
+};
+
+/** One session-log column. The bin range is fixed, so histograms (and p95) need no per-sample storage. */
+struct LogColumn {
+    uint16_t id;
+    LogKind kind;
+    float histMin;     ///< first bin's lower edge; values below land in the first bin
+    float histMax;     ///< last bin's upper edge; values above land in the last bin
+    uint16_t bins;     ///< 0 = no histogram (Count, Flag)
+    bool summaryHist;  ///< write the bins into the summary (frame times)
+};
+
+/**
+ * The columns a session log records, in CSV order. Every id is in the registry and numeric.
+ * @return the table (static storage)
+ */
+const std::vector<LogColumn>& sessionLogColumns();
 
 /**
  * The registry compiled into this build.

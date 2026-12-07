@@ -8,8 +8,10 @@
 #include "process_scan.h"
 #include "scheduler.h"
 #include "sensors.h"
+#include "session_tracker.h"
 #include "widgets.h"
 
+#include <string>
 #include <vector>
 
 class HideRules;
@@ -39,16 +41,35 @@ public:
     void setHideRules(HideRules* rules) { processes_.setHideRules(rules); }
     /** @return the process lists of the last scan, for WidgetContext::processes */
     const frame_perf_overlay::ProcessListsView& processLists() const { return processView_; }
-private:
-    /** The SceneApp source's reader (VREvent_SceneApplicationChanged makes it due: Scheduler::requestRead). */
+
+    /**
+     * The SceneApp source's reader (VREvent_SceneApplicationChanged makes it due: Scheduler::requestRead). It also
+     * feeds the session tracker (1107 / 1108), so with Session Record on the caller runs it directly on connect and
+     * on the scene-app event, whoever is looking.
+     */
     void refreshSceneApp(double now);
+    /**
+     * Ends the session once its app has been gone kSessionDetourSec. The scene app is only re-queried on events, so
+     * call this once a second.
+     */
+    void expireSession(double now);
+    /** @return the current game session (id 0 = none) */
+    const frame_perf_overlay::SessionInfo& session() const { return session_.current(); }
+    /** @return one line about the session, for the debug dump */
+    std::string sessionText() const;
+
+private:
     Sensors& sensors_;
     VrOverlay* vr_;
     frame_perf_overlay::MetricStore& store_;
     ProcessScanner processes_;
     ProcessListOptions processOptions_;
     frame_perf_overlay::ProcessListsView processView_;
+    frame_perf_overlay::SessionTracker session_;
+    int32_t previousSessionId_ = 0;  ///< the session before the current one (a resume logs "Resumed")
 
+    /** Puts the session's id and start in the store (N/A NotConnected while there's none). */
+    void storeSession(double now);
     void readFrameTiming(double now);
     void readControllers(double now);
     void readProcesses(double now, bool resumed);

@@ -943,6 +943,147 @@ void testSegmentedPillColours() {
     cairo_surface_destroy(surface);
 }
 
+// Logs: the last power-off and the crash note add rows to General's full card only, one line each and only when known
+void testGeneralLogRows() {
+    MetricStore none;  // never set: not shown
+    MetricStore na;    // set N/A: not shown
+    na.setNa(metric::kLastPowerOff, Reason::ReadFailed, 1.0);
+    na.setNa(metric::kCrashLogNote, Reason::NotConnected, 1.0);
+    MetricStore powerOff;
+    powerOff.setText(metric::kLastPowerOff, "Normal restart", 1.0);
+    powerOff.setNa(metric::kCrashLogNote, Reason::NotConnected, 1.0);
+    MetricStore crash;
+    crash.setText(metric::kCrashLogNote, "Crash log kept (12:55)", 1.0);
+    MetricStore both;
+    both.setText(metric::kLastPowerOff, "Normal restart", 1.0);
+    both.setText(metric::kCrashLogNote, "Crash log kept (12:55)", 1.0);
+
+    const WidgetInstance compact = inst(W::General);
+    const WidgetInstance full = rowsCard(W::General);
+    const int kLine = 22;  // kLineH: one text row
+
+    // compact: the card is the v0.4.0 one whatever the two metrics say, in height and in pixels
+    const WidgetContext ctxPlain = ctxFor(none);
+    const int compactBase = widgetHeight(compact, &ctxPlain);
+    for (const MetricStore* s : {&none, &na, &powerOff, &crash, &both}) {
+        const WidgetContext ctx = ctxFor(*s);
+        CHECK(widgetHeight(compact, &ctx) == compactBase);
+    }
+    const Pixels compactPx = renderPx(oneWidget(compact), na);
+    CHECK(renderPx(oneWidget(compact), none) == compactPx);
+    CHECK(renderPx(oneWidget(compact), both) == compactPx);
+    CHECK(renderPx(oneWidget(compact), powerOff) == compactPx);
+    CHECK(renderPx(oneWidget(compact), crash) == compactPx);
+    // and the grid's slot for it doesn't move either
+    {
+        const WidgetContext ctx = ctxFor(both);
+        const GridGeometry ge = layoutGrid(oneWidget(compact), &ctx);
+        CHECK(ge.slots.size() == 1 && ge.slots[0].h == compactBase);
+    }
+
+    // full: +1 line per known row, +0 when both are N/A or were never set
+    const WidgetContext ctxNone = ctxFor(none), ctxNa = ctxFor(na), ctxPower = ctxFor(powerOff),
+                        ctxCrash = ctxFor(crash), ctxBoth = ctxFor(both);
+    const int fullBase = widgetHeight(full, &ctxNone);
+    CHECK(fullBase == widgetHeight(full, &ctxNa));
+    CHECK(widgetHeight(full, &ctxPower) == fullBase + kLine);
+    CHECK(widgetHeight(full, &ctxCrash) == fullBase + kLine);
+    CHECK(widgetHeight(full, &ctxBoth) == fullBase + 2 * kLine);
+    CHECK(fullBase == widgetHeight(compact, &ctxNone) + 3 * kLine);  // uptime, app, HUD cost: as before
+    // the grid slot follows the height, and the rows are drawn (the pixels differ)
+    {
+        const GridGeometry ge = layoutGrid(oneWidget(full), &ctxBoth);
+        CHECK(ge.slots.size() == 1 && ge.slots[0].h == fullBase + 2 * kLine);
+    }
+    CHECK(renderPx(oneWidget(full), none) == renderPx(oneWidget(full), na));
+    CHECK(renderPx(oneWidget(full), none) != renderPx(oneWidget(full), powerOff));
+    CHECK(renderPx(oneWidget(full), none) != renderPx(oneWidget(full), crash));
+    CHECK(renderPx(oneWidget(full), powerOff) != renderPx(oneWidget(full), both));
+    CHECK(renderPx(oneWidget(full), both, "general_log_rows.png").size() > 0);
+
+    // a long value is cut to the card instead of running out of it (renders without a crash and changes pixels)
+    MetricStore longNote;
+    longNote.setText(metric::kLastPowerOff, "Power key press while the headset was charging, hard reset", 1.0);
+    CHECK(renderPx(oneWidget(full), longNote) != renderPx(oneWidget(full), none));
+}
+
+// S3: the end card never runs off a short panel: it shows the lines that fit (at least the first), inside the texture
+void testEndCardFitsShortPanels() {
+    const std::vector<std::string> card = {"VRChat \xC2\xB7 1 h 05 min", "fps avg 71.8 \xC2\xB7 12 dropped",
+                                           "Power avg 5.0 W \xC2\xB7 peak 8.0 W", "Battery 82% to 61%",
+                                           "Peak CPU 71 \xC2\xB0" "C \xC2\xB7 GPU 65 \xC2\xB0" "C"};
+    MetricStore store;
+    const WidgetContext ctx = ctxFor(store);
+
+    // Pixel (x, y) of the renderer's texture as an unpremultiplied 0xRRGGBB
+    const auto rgb = [](const Pixels& px, int width, int x, int y) {
+        const size_t at = (static_cast<size_t>(y) * static_cast<size_t>(width) + static_cast<size_t>(x)) * 4;
+        return (static_cast<unsigned>(px[at]) << 16) | (static_cast<unsigned>(px[at + 1]) << 8) | px[at + 2];
+    };
+    // Whether any pixel of the box differs between two renders
+    const auto differs = [&](const Pixels& a, const Pixels& b, int width, int x0, int x1, int y0, int y1) {
+        for (int y = y0; y <= y1; ++y) {
+            for (int x = x0; x <= x1; ++x) {
+                if (rgb(a, width, x, y) != rgb(b, width, x, y)) return true;
+            }
+        }
+        return false;
+    };
+
+    // a short panel: one compact Frame card
+    const Layout shortLayout = oneWidget(inst(W::Frame));
+    const GridGeometry shortGe = layoutGrid(shortLayout, &ctx);
+    CHECK(shortGe.height < 150 && shortGe.height > 90);
+    GridRenderer r(fonts());
+    r.setLayout(shortLayout);
+    r.render(ctx);
+    const Pixels plain = r.toRgba();
+    const int w = shortGe.textureWidth, h = shortGe.textureHeight;
+    CHECK(plain.size() == static_cast<size_t>(w) * static_cast<size_t>(h) * 4);
+
+    r.setOverlay(card);
+    CHECK(r.render(ctx));
+    const Pixels withCard = r.toRgba();
+    CHECK(withCard.size() == plain.size());
+    // the card is there at the top left ...
+    CHECK(differs(plain, withCard, w, 12, 60, 12, 40));
+    // ... and ends inside the texture: with only the first line (about y 12..82, its shadow a few px more) nothing
+    // changes from y 96 down. The old card (5 lines, y 12..194) would have painted all the way down.
+    CHECK(h > 96);
+    CHECK(!differs(plain, withCard, w, 0, 80, 96, h - 1));
+
+    // a tall panel keeps all five lines: its card reaches well past where the short one ended
+    const Layout tallLayout = defaultLayout();
+    const GridGeometry tallGe = layoutGrid(tallLayout, &ctx);
+    CHECK(tallGe.height >= 206);
+    GridRenderer t(fonts());
+    t.setLayout(tallLayout);
+    t.render(ctx);
+    const Pixels tallPlain = t.toRgba();
+    t.setOverlay(card);
+    t.render(ctx);
+    const Pixels tallCard = t.toRgba();
+    const int tw = tallGe.textureWidth;
+    CHECK(differs(tallPlain, tallCard, tw, 12, 60, 150, 180));  // the last lines' rows (about y 150..194)
+    CHECK(differs(tallPlain, tallCard, tw, 12, 60, 96, 110));   // and the ones the short card never reaches
+
+    // a 2-line card on the short panel shows its first line only (the same pixels as the 1-line card)
+    r.setOverlay({card[0]});
+    r.render(ctx);
+    const Pixels firstOnly = r.toRgba();
+    r.setOverlay({card[0], card[1]});
+    r.render(ctx);
+    CHECK(r.toRgba() == firstOnly);
+
+    // removing the card repaints the panel exactly as it was
+    r.setOverlay({});
+    CHECK(r.render(ctx));
+    CHECK(r.toRgba() == plain);
+    t.setOverlay({});
+    t.render(ctx);
+    CHECK(t.toRgba() == tallPlain);
+}
+
 }  // namespace
 
 int main() {
@@ -955,6 +1096,8 @@ int main() {
     testV040FullCardsGainRows();
     testCompactOffHeights();
     testCompactOnIgnoresNewMetrics();
+    testGeneralLogRows();
+    testEndCardFitsShortPanels();
     testNetworkDetailsOffIgnoresBlocks();
     testNetworkDetailsBlocks();
     testNetworkJson();

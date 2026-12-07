@@ -4,6 +4,7 @@
 
 #include <cmath>
 #include <cstdio>
+#include <string>
 #include <vector>
 
 namespace {
@@ -516,6 +517,7 @@ void testDefaultLayoutGeneralIsCompact() {
     CHECK(sched.refCount(S::Uptime) == 0);
     CHECK(sched.refCount(S::SelfCost) == 0);
     CHECK(sched.refCount(S::SceneApp) == 0);
+    CHECK(sched.refCount(S::SessionLog) == 0);
     CHECK(sched.refCount(S::Clock) > 0);  // General's compact rows still read
 
     // the one-argument form (everything full) would have counted them
@@ -564,6 +566,112 @@ void testRecomputeCount() {
     CHECK(r.sched.recomputeCount() == start + 2);
 }
 
+// Crash Record pins a source: it reads at its own interval with nobody looking and an empty layout
+void testPinnedSource() {
+    Rig r;  // no widgets, no demand
+    CHECK(!someoneLooking(r.sched.demand()));
+    r.sched.setPinnedSources({S::CpuLoad});
+    CHECK(r.sched.refCount(S::CpuLoad) == 1);
+    CHECK(r.sched.refCount(S::GpuClock) == 0 && r.sched.refCount(S::Ram) == 0);
+    r.run(6);
+    CHECK(r.c.cpu == 6);  // 500 ms source, 500 ms ticks
+    CHECK(r.c.gpu == 0 && r.c.ram == 0);
+    CHECK(!someoneLooking(r.sched.demand()));  // pinning doesn't make anyone look
+
+    // a slower pinned source keeps its own interval (Ram: 1 s, the shortest of its two metrics)
+    r.sched.setPinnedSources({S::CpuLoad, S::Ram});
+    CHECK(r.sched.refCount(S::Ram) == 1);
+    const int cpuBefore = r.c.cpu;
+    r.run(8);  // 4 s
+    CHECK(r.c.cpu == cpuBefore + 8);
+    CHECK(r.c.ram == 4);
+
+    // the same set again changes nothing (no recompute)
+    const uint64_t recomputes = r.sched.recomputeCount();
+    r.sched.setPinnedSources({S::CpuLoad, S::Ram});
+    CHECK(r.sched.recomputeCount() == recomputes);
+
+    // unpinning stops the reads
+    r.sched.setPinnedSources({});
+    CHECK(r.sched.refCount(S::CpuLoad) == 0 && r.sched.refCount(S::Ram) == 0);
+    const int cpuFrozen = r.c.cpu, ramFrozen = r.c.ram;
+    r.run(10);
+    CHECK(r.c.cpu == cpuFrozen && r.c.ram == ramFrozen);
+
+    // an unpinned source with a widget that nobody looks at stays paused while another one is pinned
+    Rig q;
+    q.sched.setEnabledWidgets({W::GpuRam});
+    q.sched.setPinnedSources({S::CpuLoad});
+    q.run(6);
+    CHECK(q.c.cpu == 6 && q.c.gpu == 0 && q.c.ram == 0);
+    // pin + a widget that is looked at: both references count
+    q.sched.setEnabledWidgets({W::Cpu});
+    q.look();
+    CHECK(q.sched.refCount(S::CpuLoad) == 2);
+    q.sched.setDemand(DemandInputs {});
+    CHECK(q.sched.refCount(S::CpuLoad) == 1);  // the pin stays when the panel isn't looked at
+}
+
+// Direct Record: DemandInputs::record makes someone look, so the layout's sources read with the panel hidden
+void testRecordDemand() {
+    DemandInputs record;
+    record.record = true;
+    CHECK(someoneLooking(record));
+    CHECK(!someoneLooking(DemandInputs {}));
+    CHECK(record != DemandInputs {} && !(record == DemandInputs {}));
+    DemandInputs hudNoHmd;
+    hudNoHmd.hudShown = true;  // shown, but the headset is in standby
+    CHECK(!someoneLooking(hudNoHmd));
+    hudNoHmd.record = true;
+    CHECK(someoneLooking(hudNoHmd));
+
+    Rig r;
+    r.sched.setEnabledWidgets({W::Cpu, W::GpuRam});
+    r.sched.setDemand(DemandInputs {});
+    r.run(4);
+    CHECK(r.c.cpu == 0 && r.c.gpu == 0 && r.c.ram == 0);  // hidden, nobody looking
+
+    r.sched.setDemand(record);  // panel still hidden (hudShown false), Record on
+    CHECK(r.sched.refCount(S::CpuLoad) == 1 && r.sched.refCount(S::GpuClock) == 1 && r.sched.refCount(S::Ram) == 1);
+    r.run(4);
+    CHECK(r.c.cpu == 4);  // the layout's sources, at their own intervals
+    CHECK(r.c.gpu > 0 && r.c.ram > 0);
+    CHECK(r.sched.dump(r.now).find("record=1") != std::string::npos);
+
+    r.sched.setDemand(DemandInputs {});  // Record off: paused again
+    const int frozen = r.c.cpu;
+    r.run(6);
+    CHECK(r.c.cpu == frozen);
+    CHECK(r.sched.dump(r.now).find("record=0") != std::string::npos);
+}
+
+// The last power-off and the crash note sit on General's full card only: a compact General doesn't count the
+// SessionLog source, and a full one counts it but nothing reads it (the logger sets the values once at start)
+void testSessionLogSourceIsFullCardOnly() {
+    Scheduler sched;  // the real registry, no readers
+    DemandInputs demand;
+    demand.editorOpen = true;
+    sched.setDemand(demand);
+
+    sched.setEnabledWidgets({W::General}, {true});
+    CHECK(sched.refCount(S::SessionLog) == 0);
+    CHECK(sched.refCount(S::Uptime) == 0 && sched.refCount(S::SelfCost) == 0 && sched.refCount(S::SceneApp) == 0);
+
+    sched.setEnabledWidgets({W::General}, {false});
+    CHECK(sched.refCount(S::SessionLog) == 1);  // once per card, not once per metric
+    CHECK(sched.refCount(S::Uptime) == 1 && sched.refCount(S::SelfCost) == 1 && sched.refCount(S::SceneApp) == 1);
+    CHECK(sched.interval(S::SessionLog) > 0.0);
+    for (double t = 0.0; t < 400.0; t += 0.5) sched.runDue(t);
+    CHECK(sched.readCount(S::SessionLog) == 0);  // no reader: counted, never read
+
+    sched.setEnabledWidgets({W::General});  // the one-argument form treats every card as full
+    CHECK(sched.refCount(S::SessionLog) == 1);
+    sched.setEnabledWidgets({W::General, W::General}, {true, false});
+    CHECK(sched.refCount(S::SessionLog) == 1);  // only the full one
+    sched.setEnabledWidgets({W::Cpu});
+    CHECK(sched.refCount(S::SessionLog) == 0);
+}
+
 }  // namespace
 
 int main() {
@@ -583,6 +691,9 @@ int main() {
     testDefaultLayoutGeneralIsCompact();
     testResumeRefillKeepsGrid();
     testRecomputeCount();
+    testPinnedSource();
+    testRecordDemand();
+    testSessionLogSourceIsFullCardOnly();
     if (failures) std::printf("%d check(s) failed\n", failures);
     return failures ? 1 : 0;
 }

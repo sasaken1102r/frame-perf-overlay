@@ -133,6 +133,35 @@ const UiText kJapanese = {
     "パネルにレーザーを当ててトリガーを押したまま動かす",
     "まだ置いていません",
     "カーブ",
+    // Logs
+    "Logs",                                                                    // TODO(ja)
+    "Logs",                                                                    // TODO(ja)
+    "The panel can keep a log of everything it reads:",                        // TODO(ja)
+    "• a summary (.json): the average, lowest, highest and peaks of each reading",  // TODO(ja)
+    "• a timeline (.csv): every reading, once a second",                       // TODO(ja)
+    "Logs are saved on the Frame in",                                          // TODO(ja)
+    "~/.local/state/frame-perf-overlay/",
+    "sessions/",
+    "Session Record (last 10)",                                                // TODO(ja)
+    "saves/",
+    "Direct Record and Direct Save (last 20)",                                 // TODO(ja)
+    "crashes/",
+    "Crash Record (last 5)",                                                   // TODO(ja)
+    "There are 4 ways to log, on the right. Each one works on its own.",       // TODO(ja)
+    "Session Record",                                                          // TODO(ja)
+    "Detects when a game starts and logs it until it exits. Records only while the panel is on.",  // TODO(ja)
+    "Session Record is off",                                                   // TODO(ja)
+    "No session has ended since the panel started",                            // TODO(ja)
+    "Direct Record",                                                           // TODO(ja)
+    "Starts when you turn it on and stops when you turn it off.",              // TODO(ja)
+    "Direct Save",                                                             // TODO(ja)
+    "Save now",                                                                // TODO(ja)
+    "Saves the last 10 minutes right now.",                                    // TODO(ja)
+    "Crash Record",                                                            // TODO(ja)
+    "Keeps the last 10 minutes in a loop on disk, so if the Frame crashes or loses power the log is still there, "
+    "unlike the others. Timeline (CSV) only.",                                 // TODO(ja)
+    "Last power-off: ",                                                        // TODO(ja)
+    "unknown",                                                                 // TODO(ja)
 };
 
 const UiText kEnglish = {
@@ -184,6 +213,22 @@ const UiText kEnglish = {
     // Room
     "Room", "Bring it in front of me", "Point the laser at the panel and hold the trigger to move it",
     "Not placed yet", "Curve",
+    // Logs
+    "Logs",
+    "Logs", "The panel can keep a log of everything it reads:",
+    "• a summary (.json): the average, lowest, highest and peaks of each reading",
+    "• a timeline (.csv): every reading, once a second", "Logs are saved on the Frame in",
+    "~/.local/state/frame-perf-overlay/", "sessions/", "Session Record (last 10)", "saves/",
+    "Direct Record and Direct Save (last 20)", "crashes/", "Crash Record (last 5)",
+    "There are 4 ways to log, on the right. Each one works on its own.",
+    "Session Record", "Detects when a game starts and logs it until it exits. Records only while the panel is on.",
+    "Session Record is off", "No session has ended since the panel started",
+    "Direct Record", "Starts when you turn it on and stops when you turn it off.",
+    "Direct Save", "Save now", "Saves the last 10 minutes right now.",
+    "Crash Record",
+    "Keeps the last 10 minutes in a loop on disk, so if the Frame crashes or loses power the log is still there, "
+    "unlike the others. Timeline (CSV) only.",
+    "Last power-off: ", "unknown",
 };
 
 }  // namespace

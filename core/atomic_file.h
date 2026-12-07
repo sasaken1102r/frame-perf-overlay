@@ -24,4 +24,12 @@ bool atomicWriteFile(const std::string& path, const std::string& content, std::s
  */
 bool makeDirectories(const std::string& dir);
 
+/**
+ * Flushes the folder holding path to disk, so a file just created, renamed or removed there survives a power cut
+ * (POSIX: fsync of the folder; Windows: nothing to do).
+ * @param path a file in the folder (UTF-8)
+ * @return true on success
+ */
+bool syncParentDir(const std::string& path);
+
 }  // namespace frame_perf_overlay

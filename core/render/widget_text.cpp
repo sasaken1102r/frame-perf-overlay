@@ -97,6 +97,8 @@ const WidgetText kJapanese = {
     "なし（SteamVR ホーム）",
     "パネル負荷",
     "hide_rules.json にエラー。前のルールを使っています",
+    "Power-off",  // TODO(ja)
+    "Crash",      // TODO(ja)
 };
 
 const WidgetText kEnglish = {
@@ -190,6 +192,8 @@ const WidgetText kEnglish = {
     "none (SteamVR home)",
     "HUD cost",
     "hide_rules.json has an error, using the last rules",
+    "Power-off",
+    "Crash",
 };
 
 }  // namespace
