@@ -1098,12 +1098,13 @@ void drawGeneral(const Pen& pen, double x, double y, const WidgetInstance& w, co
     if (ok(ctx, kLastPowerOff)) {
         ry += kLineH;
         pen.text(cx, ry, t.powerOff, 15, kTextMuted);
-        pen.text(valueX, ry, ellipsize(pen, text(ctx, kLastPowerOff), 15, right - valueX), 15, kText);
+        pen.text(valueX, ry, ellipsize(pen, logNoteText(t, text(ctx, kLastPowerOff)), 15, right - valueX), 15, kText);
     }
     if (ok(ctx, kCrashLogNote)) {
         ry += kLineH;
         pen.text(cx, ry, t.crashLog, 15, kTextMuted);
-        pen.text(valueX, ry, ellipsize(pen, text(ctx, kCrashLogNote), 15, right - valueX), 15, kWarn, true);
+        pen.text(valueX, ry, ellipsize(pen, logNoteText(t, text(ctx, kCrashLogNote)), 15, right - valueX), 15, kWarn,
+                 true);
     }
 }
 

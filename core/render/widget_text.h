@@ -104,6 +104,25 @@ struct WidgetText {
     const char* hideRulesError;  ///< CPU / RAM items with Hide system: hide_rules.json didn't load
     const char* powerOff;        ///< General (full card): the last power-off reason
     const char* crashLog;        ///< General (full card): a crash log was kept at start
+    // Logs: the end-of-session card over the panel and the last session on the Logs page (slog::endCard / shortCard).
+    // The summary file's card is always English
+    const char* durationHoursFormat;    ///< "%lld h %02lld min" (hours, minutes)
+    const char* durationMinutesFormat;  ///< "%lld min %02lld s" (minutes, seconds)
+    const char* cardFpsFormat;          ///< "fps avg %.1f · %.0f dropped"
+    const char* cardPowerFormat;        ///< "Power avg %.1f W · peak %.1f W"
+    const char* cardBatteryFormat;      ///< "Battery %.0f%% to %.0f%% (%+.0f points)"
+    const char* cardPeak;               ///< "Peak ", then the peak temperatures
+    const char* cardCpu;                ///< the peak temperatures' names
+    const char* cardGpu;
+    const char* cardBattery;
+    const char* lastSession;            ///< "Last: ", then the game and its duration
+    const char* shortBatteryFormat;     ///< "Battery %.0f%% to %.0f%%"
+    const char* shortPeakCpuFormat;     ///< "peak CPU %.0f °C"
+    const char* pcStream;               ///< the session of PC streaming (its files keep "PC stream")
+    // Logs: what general.crash_log_note / general.last_power_off hold (stored in English, shown in the language)
+    const char* crashLogKeptFormat;     ///< "Crash log kept (%s)", the time as hh:mm
+    const char* powerOffRestart;        ///< "Normal restart"
+    const char* powerOffShutdown;       ///< "Normal shutdown"
 };
 
 /**
@@ -127,5 +146,22 @@ const char* reasonLabel(const WidgetText& t, Reason reason);
  * @param throttled throttle steps (1 or more)
  */
 std::string throttleBadgeText(const WidgetText& t, double hz, int throttled);
+
+/**
+ * "Crash log kept (12:55)" in the strings' language. general.crash_log_note keeps it in English
+ * (crashLogKeptText(widgetText(WidgetLanguage::En), ...)); logNoteText shows it in the panel's language.
+ * @param t the strings
+ * @param clock when the crashed run's last record was, "hh:mm"
+ */
+std::string crashLogKeptText(const WidgetText& t, const std::string& clock);
+
+/**
+ * A stored general.last_power_off / general.crash_log_note in the strings' language. They're kept in English (the
+ * value is data, and a short string); the known texts are translated here: "Normal restart", "Normal shutdown" and
+ * "Crash log kept (hh:mm)". Anything else (raw registers, an error) is shown as it is.
+ * @param t the strings
+ * @param stored the value as stored
+ */
+std::string logNoteText(const WidgetText& t, const std::string& stored);
 
 }  // namespace frame_perf_overlay

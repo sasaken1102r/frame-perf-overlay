@@ -99,6 +99,23 @@ const WidgetText kJapanese = {
     "hide_rules.json にエラー。前のルールを使っています",
     "Power-off",  // TODO(ja)
     "Crash",      // TODO(ja)
+    // Logs: the end-of-session card and the last session
+    "%lld h %02lld min",                         // TODO(ja)
+    "%lld min %02lld s",                         // TODO(ja)
+    "fps avg %.1f · %.0f dropped",               // TODO(ja)
+    "Power avg %.1f W · peak %.1f W",            // TODO(ja)
+    "Battery %.0f%% to %.0f%% (%+.0f points)",   // TODO(ja)
+    "Peak ",                                     // TODO(ja)
+    "CPU",
+    "GPU",
+    "battery",                                   // TODO(ja)
+    "Last: ",                                    // TODO(ja)
+    "Battery %.0f%% to %.0f%%",                  // TODO(ja)
+    "peak CPU %.0f °C",                          // TODO(ja)
+    "PC stream",                                 // TODO(ja)
+    "Crash log kept (%s)",                       // TODO(ja)
+    "Normal restart",                            // TODO(ja)
+    "Normal shutdown",                           // TODO(ja)
 };
 
 const WidgetText kEnglish = {
@@ -194,6 +211,23 @@ const WidgetText kEnglish = {
     "hide_rules.json has an error, using the last rules",
     "Power-off",
     "Crash",
+    // Logs: the end-of-session card and the last session (the summary file's card is this English)
+    "%lld h %02lld min",
+    "%lld min %02lld s",
+    "fps avg %.1f · %.0f dropped",
+    "Power avg %.1f W · peak %.1f W",
+    "Battery %.0f%% to %.0f%% (%+.0f points)",
+    "Peak ",
+    "CPU",
+    "GPU",
+    "battery",
+    "Last: ",
+    "Battery %.0f%% to %.0f%%",
+    "peak CPU %.0f °C",
+    "PC stream",
+    "Crash log kept (%s)",
+    "Normal restart",
+    "Normal shutdown",
 };
 
 }  // namespace
@@ -216,6 +250,29 @@ const char* reasonLabel(const WidgetText& t, Reason reason) {
         case Reason::InvalidReading: return "意味のない値";
     }
     return "不明";
+}
+
+std::string crashLogKeptText(const WidgetText& t, const std::string& clock) {
+    const std::string format = t.crashLogKeptFormat;
+    const size_t at = format.find("%s");
+    return at == std::string::npos ? format : format.substr(0, at) + clock + format.substr(at + 2);
+}
+
+std::string logNoteText(const WidgetText& t, const std::string& stored) {
+    const WidgetText& en = widgetText(WidgetLanguage::En);
+    if (stored == en.powerOffRestart) return t.powerOffRestart;
+    if (stored == en.powerOffShutdown) return t.powerOffShutdown;
+    // "Crash log kept (hh:mm)": the English format around the time
+    const std::string format = en.crashLogKeptFormat;
+    const size_t at = format.find("%s");
+    if (at != std::string::npos) {
+        const std::string before = format.substr(0, at), after = format.substr(at + 2);
+        if (stored.size() > before.size() + after.size() && stored.compare(0, before.size(), before) == 0 &&
+            stored.compare(stored.size() - after.size(), after.size(), after) == 0) {
+            return crashLogKeptText(t, stored.substr(before.size(), stored.size() - before.size() - after.size()));
+        }
+    }
+    return stored;
 }
 
 std::string throttleBadgeText(const WidgetText& t, double hz, int throttled) {

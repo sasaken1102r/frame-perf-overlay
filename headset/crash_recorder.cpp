@@ -16,9 +16,12 @@
 namespace slog = frame_perf_overlay::slog;
 using frame_perf_overlay::MetricStore;
 using frame_perf_overlay::SourceId;
+using frame_perf_overlay::WidgetLanguage;
 using frame_perf_overlay::atomicWriteFile;
+using frame_perf_overlay::crashLogKeptText;
 using frame_perf_overlay::makeDirectories;
 using frame_perf_overlay::syncParentDir;
+using frame_perf_overlay::widgetText;
 
 namespace crashrec {
 
@@ -148,7 +151,8 @@ std::string CrashRecorder::recover(std::string& log) {
         std::string error;
         if (atomicWriteFile(path, kitCsv(records), error)) {
             slog::pruneByCount(crashesDir(), slog::kKeepCrashLogs);
-            note = "Crash log kept (" + slog::clockTime(lastUnix).substr(0, 5) + ")";
+            // English: it's stored (general.crash_log_note); the panel shows it in its language (logNoteText)
+            note = crashLogKeptText(widgetText(WidgetLanguage::En), slog::clockTime(lastUnix).substr(0, 5));
             log = "the last run didn't end cleanly: its crash ring went to " + path;
         } else {
             log = "the last run didn't end cleanly, but its crash ring couldn't be kept: " + error;

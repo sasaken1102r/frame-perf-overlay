@@ -25,7 +25,8 @@ struct Known {
 };
 
 // Built from real events on a Frame. Add a row per captured event; an
-// unknown combination shows its raw registers
+// unknown combination shows its raw registers. The texts stay English (stored, and cached in power_off.json); the
+// panel shows them in its language through WidgetText (powerOffRestart, powerOffShutdown: add a new text there too)
 constexpr Known kKnown[] = {
     // 2026-10-11 19:55, restarted from the Steam menu
     {0x02, 0x80, "Hard reset", "Normal restart"},

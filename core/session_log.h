@@ -13,6 +13,7 @@
 
 #include "metric_registry.h"
 #include "metric_store.h"
+#include "render/widget_text.h"
 #include "session_tracker.h"
 
 #include <cstddef>
@@ -249,21 +250,25 @@ std::string fileSafeApp(const SessionInfo& info);
 /** @return when the session ended: when its app left, else its last sample (never before its start) */
 int64_t endUnix(const SessionData& s);
 
-/** @return the summary as JSON (counts, avg/min/max/p5/p95 per column, histograms, end card) */
+/** @return the summary as JSON (counts, avg/min/max/p5/p95 per column, histograms, the end card in English) */
 std::string summaryJson(const SessionData& s, const std::vector<LogColumn>& columns);
 /** @return the timeline as CSV; columns with no value in the whole timeline are left out */
 std::string timelineCsv(const Timeline& t, const std::vector<LogColumn>& columns, int64_t startUnix);
 /** @return text gzip-compressed (empty on failure) */
 std::string gzip(const std::string& text);
 
-/** The end-of-session card, a few short lines (duration, fps, power, battery, temps). */
-std::vector<std::string> endCard(const SessionData& s, const std::vector<LogColumn>& columns);
+/**
+ * The end-of-session card, a few short lines (duration, fps, power, battery, temps).
+ * @param t the strings: the panel's language for the card shown, English for the summary file's (summaryJson)
+ */
+std::vector<std::string> endCard(const SessionData& s, const std::vector<LogColumn>& columns, const WidgetText& t);
 
 /**
  * The last session on the Logs page, at most 3 lines: "Last: VRChat · 1 h 05 min", "fps avg 71.8 · 12 dropped
  * · 9.4 W", "Battery 82% to 61% · peak CPU 71 °C". A part with no samples is left out (and a line with none).
+ * @param t the strings (the panel's language)
  */
-std::vector<std::string> shortCard(const SessionData& s, const std::vector<LogColumn>& columns);
+std::vector<std::string> shortCard(const SessionData& s, const std::vector<LogColumn>& columns, const WidgetText& t);
 
 /**
  * Writes <dir>/<stem>.json and <stem>.csv.gz atomically, then keeps the newest `keep` stems in dir.

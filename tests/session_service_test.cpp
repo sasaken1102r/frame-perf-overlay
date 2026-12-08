@@ -463,6 +463,30 @@ void saveDoesNotPruneTheOpenRecord() {
     fs::remove_all(dir);
 }
 
+// The Logs page's lines are said in the language set (the formats' %s filled in order), and said again when it
+// changes; the same language again changes nothing
+void linesFollowTheLanguage() {
+    CHECK(fillFormat("Saved %s (%s s)", {"13:05:09", "600"}) == "Saved 13:05:09 (600 s)");
+    CHECK(fillFormat("a %s b %s", {"1"}) == "a 1 b ");
+    CHECK(fillFormat("no values", {}) == "no values");
+    const std::string dir = tempDir("language");
+    SessionService s(dir);
+    s.setRecord(true, game(), 100.0);
+    CHECK(s.ui().recordLine == fillFormat(uiText(Language::En).recordingFormat, {"0:00"}));
+    CHECK(s.ui().recordLine == "Recording 0:00");
+    const uint64_t rev = s.ui().revision;
+    s.setLanguage(Language::Ja);
+    CHECK(s.ui().revision != rev);
+    CHECK(s.ui().recordLine == fillFormat(uiText(Language::Ja).recordingFormat, {"0:00"}));
+    const uint64_t same = s.ui().revision;
+    s.setLanguage(Language::Ja);
+    CHECK(s.ui().revision == same);
+    s.setRecord(false, game(), 101.0);
+    CHECK(s.ui().recordLine == fillFormat(uiText(Language::Ja).recordedFormat, {"0"}));
+    s.shutdown();
+    fs::remove_all(dir);
+}
+
 // ---- Direct Save: Session Record on with an open session adds "session_so_far" ----
 
 void saveIncludesSessionSoFarWhileSessionRecordIsOn() {
@@ -634,6 +658,7 @@ int main() {
     recordJsonSummaryWrittenOnShutdownToo();
     pruneByCountKeepsRecordStemAsOne();
     saveDoesNotPruneTheOpenRecord();
+    linesFollowTheLanguage();
     saveIncludesSessionSoFarWhileSessionRecordIsOn();
     recordWritesWithSessionLogsOff();
     if (failures == 0) std::printf("session_service_test: all passed\n");

@@ -1,6 +1,7 @@
 // T11: the power-off reason decoder (headset/power_off): pure parse + decode against captured kernel lines.
 // Never reads the real journal (the cache test reads only its own temp file and /proc's boot id).
 #include "power_off.h"
+#include "render/widget_text.h"
 
 #include <unistd.h>
 
@@ -214,6 +215,13 @@ void parsesLinux72Form() {
     CHECK(!none.any());
 }
 
+// The decoded texts are the English strings the panel translates (logNoteText): the two tables must agree
+void decodedTextsAreTheTranslatedOnes() {
+    const frame_perf_overlay::WidgetText& en = frame_perf_overlay::widgetText(frame_perf_overlay::WidgetLanguage::En);
+    CHECK(decode(normalRestart()) == en.powerOffRestart);
+    CHECK(decode(normalShutdown()) == en.powerOffShutdown);
+}
+
 // power_off.json is real JSON whatever the kernel logged: quotes, backslashes and control characters in the trigger
 // or type are escaped, and a later start reads the same registers and trigger back (and decodes them again)
 void cacheJsonEscapesStrings() {
@@ -256,6 +264,7 @@ int main() {
     parsesHexCaseAndSpacing();
     parsesLinux72Form();
     cacheJsonEscapesStrings();
+    decodedTextsAreTheTranslatedOnes();
     if (failures == 0) std::printf("power_off_test: all passed\n");
     return failures == 0 ? 0 : 1;
 }

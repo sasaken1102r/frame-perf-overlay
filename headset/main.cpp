@@ -611,6 +611,44 @@ bool loadLayoutFile(const std::string& path, frame_perf_overlay::Layout& layout)
     return ok;
 }
 
+/**
+ * A made-up ended session for the previews (--fake-end-card, --preview-page logs): VRChat for 1 h 05 min, fps avg
+ * 71.8 with 12 dropped, 9.4 W (peak 12.1), battery 82% to 61%, peaks CPU 71 / GPU 68 / battery 39 °C.
+ */
+frame_perf_overlay::slog::SessionData fakeLogSession() {
+    namespace metric = frame_perf_overlay::metric;
+    frame_perf_overlay::SessionInfo info;
+    info.id = 1;
+    info.appKey = "steam.app.438100";
+    info.appName = "VRChat";
+    info.startUnix = 1792200000;
+    const std::vector<frame_perf_overlay::LogColumn>& columns = frame_perf_overlay::sessionLogColumns();
+    frame_perf_overlay::slog::SessionData s = frame_perf_overlay::slog::emptySummary(info, columns, "headset");
+    s.lastUnix = info.startUnix + 65 * 60;
+    s.dataSeconds = 65 * 60;
+    const auto set = [&](uint16_t id, float first, float last, float avg, float max, double counted) {
+        for (size_t c = 0; c < columns.size() && c < s.stats.size(); ++c) {
+            if (columns[c].id != id) continue;
+            frame_perf_overlay::slog::ColumnStats& st = s.stats[c];
+            st.samples = 1;
+            st.sum = avg;
+            st.first = first;
+            st.last = last;
+            st.min = std::min(first, last);
+            st.max = max;
+            st.counted = counted;
+        }
+    };
+    set(metric::kFrameAppFps, 72, 72, 71.8f, 90, 0);
+    set(metric::kFrameDropped, 0, 0, 0, 0, 12);
+    set(metric::kPowerVphW, 9, 9, 9.4f, 12.1f, 0);
+    set(metric::kBatteryPct, 82, 61, 71, 82, 0);
+    set(metric::kTempCpuC, 50, 60, 60, 71, 0);
+    set(metric::kTempGpuC, 50, 60, 60, 68, 0);
+    set(metric::kTempBatteryC, 30, 35, 35, 39, 0);
+    return s;
+}
+
 /** --dump-png: collect readings without OpenVR, render the widget grid and write a PNG. */
 int runDumpPng(const Options& options) {
     ConfigWatcher watcher(options.configPath);
@@ -636,8 +674,9 @@ int runDumpPng(const Options& options) {
 
     scheduler.runDue(nowSeconds());  // CPU usage baseline
     if (options.fakeEndCard) {
-        renderer.setOverlay({"VRChat · 1 h 05 min", "fps avg 71.8 · 12 dropped", "Power avg 9.4 W · peak 12.1 W",
-                             "Battery 82% to 61% (-21 points)", "Peak CPU 71 °C · GPU 68 °C · battery 39 °C"});
+        const frame_perf_overlay::WidgetText& wt = frame_perf_overlay::widgetText(widgetLanguage(config.language));
+        renderer.setOverlay(
+            frame_perf_overlay::slog::endCard(fakeLogSession(), frame_perf_overlay::sessionLogColumns(), wt));
     }
     const double interval = updateIntervalSec(config);
     const double start = nowSeconds();
@@ -655,9 +694,12 @@ int runDumpPng(const Options& options) {
         }
         if (options.fakeWarnings) storeFakeWarnings(store, t);
         if (!options.fakeWifi.empty()) storeFakeWifi(store, options.fakeWifi, t);
-        if (options.fakeEndCard) {  // a full General card's Logs rows
-            store.setText(frame_perf_overlay::metric::kLastPowerOff, "Normal restart", t);
-            store.setText(frame_perf_overlay::metric::kCrashLogNote, "Crash log kept (12:55)", t);
+        if (options.fakeEndCard) {  // a full General card's Logs rows, stored in English as the logger does
+            using frame_perf_overlay::WidgetLanguage;
+            const frame_perf_overlay::WidgetText& en = frame_perf_overlay::widgetText(WidgetLanguage::En);
+            store.setText(frame_perf_overlay::metric::kLastPowerOff, en.powerOffRestart, t);
+            store.setText(frame_perf_overlay::metric::kCrashLogNote, frame_perf_overlay::crashLogKeptText(en, "12:55"),
+                          t);
         }
         const double r0 = nowSeconds();
         renderer.render(widgetContext(config, store, t, bridge));
@@ -732,17 +774,19 @@ int runDumpSettingsPng(const Options& options) {
     LogsUiState logs;  // --preview-page logs shows made-up states
     if (options.previewPage == "logs") {
         panel.showPage(SettingsPage::Logs);
+        const UiText& t = uiText(config.language);
+        const frame_perf_overlay::WidgetText& wt = frame_perf_overlay::widgetText(widgetLanguage(config.language));
         logs.recording = true;
-        logs.recordLine = "Recording 3:12";
+        logs.recordLine = fillFormat(t.recordingFormat, {"3:12"});
         logs.recordPath = "saves/2026-10-17_130509_VRChat_record.csv";
-        logs.saveLine = "Saved 13:05:09 (600 s)";
+        logs.saveLine = fillFormat(t.savedFormat, {"13:05:09", "600"});
         logs.savePath = "saves/2026-10-17_130509_VRChat_save";
         logs.crashRecorderOn = true;
         config.sessionLogs = true;  // the last session, not "Session Record is off" (only this preview's copy)
-        logs.crashStatus = "Crash log kept (12:55)";
-        logs.powerOff = "Normal restart";
-        logs.lastCard = {"Last: VRChat · 1 h 05 min", "fps avg 71.8 · 12 dropped · 9.4 W",
-                         "Battery 82% to 61% · peak CPU 71 °C"};
+        logs.crashStatus = frame_perf_overlay::crashLogKeptText(wt, "12:55");
+        logs.powerOff = wt.powerOffRestart;
+        logs.lastCard =
+            frame_perf_overlay::slog::shortCard(fakeLogSession(), frame_perf_overlay::sessionLogColumns(), wt);
     }
     panel.render(config, autostartView, updateView, profilesView, logs);
     if (options.previewPage == "layout" && options.previewSelectColumn >= 0) {
@@ -1207,6 +1251,7 @@ int runOverlay(const Options& options) {
     // Logs: Session Record, Direct Record / Save, Crash Record (its kit sources are pinned), the last power-off reason.
     // Session Record and Crash Record follow the config; Direct Record is off at every start
     SessionService sessions(paths::stateDir());
+    sessions.setLanguage(config.language);  // what the Logs page and the end card say (the files stay English)
     sessions.setUpdateInterval(updateIntervalSec(config));  // how old a per-update value may be in a log
     sessions.start(config.crashRecorder, store, nowSeconds());
     scheduler.setPinnedSources(sessions.pinnedSources());
@@ -1586,6 +1631,7 @@ int runOverlay(const Options& options) {
         // Logs, once a second: the session's row (only while someone looks), Direct Record, Crash Record's ring,
         // ended sessions' files. A session whose app has been gone a minute ends first
         bridge.expireSession(nowSeconds());
+        sessions.setLanguage(config.language);  // a language switch says the Logs page's lines again (no-op otherwise)
         sessions.tick(nowSeconds(), someoneLooking(scheduler.demand()), bridge.session(), store);
 
         // ---- Panel redraw (2 Hz at most). Only while it's shown and the headset is in use: nobody sees it

@@ -19,7 +19,8 @@ pkg_check_modules(LIBNL REQUIRED IMPORTED_TARGET libnl-genl-3.0)
 find_package(ZLIB REQUIRED)
 pkg_check_modules(SYSTEMD REQUIRED IMPORTED_TARGET libsystemd)
 
-# core/: platform-free C++17 (metric registry, value store, demand-driven scheduler, the widget layout and its edits)
+# core/: platform-free C++17 (metric registry, value store, demand-driven scheduler, the widget layout and its edits).
+# The widgets' strings (core/render/widget_text) are here too: plain tables, and the session log's card uses them
 add_library(frame-perf-core STATIC
   core/reason.cpp
   core/metric_registry.cpp
@@ -30,6 +31,7 @@ add_library(frame-perf-core STATIC
   core/layout_edit.cpp
   core/atomic_file.cpp
   core/session_tracker.cpp
+  core/render/widget_text.cpp
 )
 target_include_directories(frame-perf-core PUBLIC core)
 target_compile_options(frame-perf-core PRIVATE -Wall -Wextra)
@@ -44,7 +46,6 @@ target_compile_options(frame-perf-session PRIVATE -Wall -Wextra)
 add_library(frame-perf-render STATIC
   core/render/draw.cpp
   core/render/theme.cpp
-  core/render/widget_text.cpp
   core/render/widgets.cpp
   core/render/grid_renderer.cpp
 )
@@ -260,8 +261,8 @@ if(BUILD_TESTING)
   add_test(NAME power-off COMMAND power-off-test)
 
   add_executable(session-service-test tests/session_service_test.cpp headset/session_service.cpp
-                 headset/crash_recorder.cpp headset/power_off.cpp)
-  target_include_directories(session-service-test PRIVATE headset)
+                 headset/crash_recorder.cpp headset/power_off.cpp headset/i18n.cpp)
+  target_include_directories(session-service-test PRIVATE headset core/render)
   target_compile_options(session-service-test PRIVATE -Wall -Wextra)
   target_link_libraries(session-service-test PRIVATE frame-perf-session PkgConfig::SYSTEMD)
   add_test(NAME session-service COMMAND session-service-test)

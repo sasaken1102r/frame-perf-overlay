@@ -112,16 +112,22 @@ double clampTo(double v, const ColumnStats& st) {
     return v == v ? std::clamp(v, static_cast<double>(st.min), static_cast<double>(st.max)) : v;
 }
 
-std::string durationText(int64_t seconds) {
-    char buffer[32];
+std::string durationText(int64_t seconds, const WidgetText& t) {
+    char buffer[64];
     if (seconds >= 3600) {
-        std::snprintf(buffer, sizeof(buffer), "%lld h %02lld min", static_cast<long long>(seconds / 3600),
+        std::snprintf(buffer, sizeof(buffer), t.durationHoursFormat, static_cast<long long>(seconds / 3600),
                       static_cast<long long>(seconds % 3600 / 60));
     } else {
-        std::snprintf(buffer, sizeof(buffer), "%lld min %02lld s", static_cast<long long>(seconds / 60),
+        std::snprintf(buffer, sizeof(buffer), t.durationMinutesFormat, static_cast<long long>(seconds / 60),
                       static_cast<long long>(seconds % 60));
     }
     return buffer;
+}
+
+/** @return the game's name as shown: PC streaming's in the strings' language, else its name (its key if none) */
+std::string shownApp(const SessionInfo& info, const WidgetText& t) {
+    if (info.appKey == kPcStreamAppKey) return t.pcStream;
+    return info.appName.empty() ? info.appKey : info.appName;
 }
 
 }  // namespace
@@ -580,7 +586,7 @@ std::string summaryJson(const SessionData& s, const std::vector<LogColumn>& colu
     o << "  \"timeline_step_s\": " << s.timeline.step() << ",\n";
     o << "  \"note\": " << jsonStr(s.note) << ",\n";
     o << "  \"card\": [";
-    const std::vector<std::string> card = endCard(s, columns);
+    const std::vector<std::string> card = endCard(s, columns, widgetText(WidgetLanguage::En));
     for (size_t i = 0; i < card.size(); ++i) o << (i ? ", " : "") << jsonStr(card[i]);
     o << "],\n";
     o << "  \"metrics\": {";
@@ -670,7 +676,7 @@ std::string gzip(const std::string& text) {
     return out;
 }
 
-std::vector<std::string> endCard(const SessionData& s, const std::vector<LogColumn>& columns) {
+std::vector<std::string> endCard(const SessionData& s, const std::vector<LogColumn>& columns, const WidgetText& t) {
     std::vector<std::string> lines;
     const auto stat = [&](uint16_t id) -> const ColumnStats* {
         const int i = columnIndex(columns, id);
@@ -679,39 +685,36 @@ std::vector<std::string> endCard(const SessionData& s, const std::vector<LogColu
                    : nullptr;
     };
     char line[160];
-    const std::string app = s.info.appName.empty() ? s.info.appKey : s.info.appName;
-    std::snprintf(line, sizeof(line), "%s · %s", app.c_str(),
-                  durationText(endUnix(s) - s.info.startUnix).c_str());
-    lines.push_back(line);
+    lines.push_back(shownApp(s.info, t) + " · " + durationText(endUnix(s) - s.info.startUnix, t));
     if (const ColumnStats* fps = stat(metric::kFrameAppFps)) {
         const ColumnStats* dropped = stat(metric::kFrameDropped);
-        std::snprintf(line, sizeof(line), "fps avg %.1f · %.0f dropped", fps->avg(), dropped ? dropped->counted : 0.0);
+        std::snprintf(line, sizeof(line), t.cardFpsFormat, fps->avg(), dropped ? dropped->counted : 0.0);
         lines.push_back(line);
     }
     if (const ColumnStats* w = stat(metric::kPowerVphW)) {
-        std::snprintf(line, sizeof(line), "Power avg %.1f W · peak %.1f W", w->avg(), static_cast<double>(w->max));
+        std::snprintf(line, sizeof(line), t.cardPowerFormat, w->avg(), static_cast<double>(w->max));
         lines.push_back(line);
     }
     if (const ColumnStats* b = stat(metric::kBatteryPct)) {
-        std::snprintf(line, sizeof(line), "Battery %.0f%% to %.0f%% (%+.0f points)", static_cast<double>(b->first),
+        std::snprintf(line, sizeof(line), t.cardBatteryFormat, static_cast<double>(b->first),
                       static_cast<double>(b->last), static_cast<double>(b->last - b->first));
         lines.push_back(line);
     }
     std::string temps;
     const std::pair<uint16_t, const char*> peaks[] = {
-        {metric::kTempCpuC, "CPU"}, {metric::kTempGpuC, "GPU"}, {metric::kTempBatteryC, "battery"}};
+        {metric::kTempCpuC, t.cardCpu}, {metric::kTempGpuC, t.cardGpu}, {metric::kTempBatteryC, t.cardBattery}};
     for (const auto& p : peaks) {
-        if (const ColumnStats* t = stat(p.first)) {
+        if (const ColumnStats* temp = stat(p.first)) {
             std::snprintf(line, sizeof(line), "%s%s %.0f °C", temps.empty() ? "" : " · ", p.second,
-                          static_cast<double>(t->max));
+                          static_cast<double>(temp->max));
             temps += line;
         }
     }
-    if (!temps.empty()) lines.push_back("Peak " + temps);
+    if (!temps.empty()) lines.push_back(t.cardPeak + temps);
     return lines;
 }
 
-std::vector<std::string> shortCard(const SessionData& s, const std::vector<LogColumn>& columns) {
+std::vector<std::string> shortCard(const SessionData& s, const std::vector<LogColumn>& columns, const WidgetText& t) {
     std::vector<std::string> lines;
     const auto stat = [&](uint16_t id) -> const ColumnStats* {
         const int i = columnIndex(columns, id);
@@ -720,13 +723,12 @@ std::vector<std::string> shortCard(const SessionData& s, const std::vector<LogCo
                    : nullptr;
     };
     char part[96];
-    const std::string app = s.info.appName.empty() ? s.info.appKey : s.info.appName;
-    lines.push_back("Last: " + app + " · " + durationText(endUnix(s) - s.info.startUnix));
+    lines.push_back(t.lastSession + shownApp(s.info, t) + " · " + durationText(endUnix(s) - s.info.startUnix, t));
     std::string line;
     const auto join = [&](const char* text) { line += (line.empty() ? "" : " · ") + std::string(text); };
     if (const ColumnStats* fps = stat(metric::kFrameAppFps)) {
         const ColumnStats* dropped = stat(metric::kFrameDropped);
-        std::snprintf(part, sizeof(part), "fps avg %.1f · %.0f dropped", fps->avg(), dropped ? dropped->counted : 0.0);
+        std::snprintf(part, sizeof(part), t.cardFpsFormat, fps->avg(), dropped ? dropped->counted : 0.0);
         join(part);
     }
     if (const ColumnStats* w = stat(metric::kPowerVphW)) {
@@ -736,12 +738,12 @@ std::vector<std::string> shortCard(const SessionData& s, const std::vector<LogCo
     if (!line.empty()) lines.push_back(line);
     line.clear();
     if (const ColumnStats* b = stat(metric::kBatteryPct)) {
-        std::snprintf(part, sizeof(part), "Battery %.0f%% to %.0f%%", static_cast<double>(b->first),
+        std::snprintf(part, sizeof(part), t.shortBatteryFormat, static_cast<double>(b->first),
                       static_cast<double>(b->last));
         join(part);
     }
-    if (const ColumnStats* t = stat(metric::kTempCpuC)) {
-        std::snprintf(part, sizeof(part), "peak CPU %.0f °C", static_cast<double>(t->max));
+    if (const ColumnStats* temp = stat(metric::kTempCpuC)) {
+        std::snprintf(part, sizeof(part), t.shortPeakCpuFormat, static_cast<double>(temp->max));
         join(part);
     }
     if (!line.empty()) lines.push_back(line);

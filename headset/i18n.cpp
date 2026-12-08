@@ -162,6 +162,13 @@ const UiText kJapanese = {
     "unlike the others. Timeline (CSV) only.",                                 // TODO(ja)
     "Last power-off: ",                                                        // TODO(ja)
     "unknown",                                                                 // TODO(ja)
+    "Recording %s",                                                            // TODO(ja)
+    "Recorded %s s",                                                           // TODO(ja)
+    "Direct Record failed: %s",                                                // TODO(ja)
+    "can't write %s",                                                          // TODO(ja)
+    "Saved %s (%s s)",                                                         // TODO(ja)
+    "Direct Save failed: %s",                                                  // TODO(ja)
+    "Crash Record failed: %s",                                                 // TODO(ja)
 };
 
 const UiText kEnglish = {
@@ -229,6 +236,8 @@ const UiText kEnglish = {
     "Keeps the last 10 minutes in a loop on disk, so if the Frame crashes or loses power the log is still there, "
     "unlike the others. Timeline (CSV) only.",
     "Last power-off: ", "unknown",
+    "Recording %s", "Recorded %s s", "Direct Record failed: %s", "can't write %s", "Saved %s (%s s)",
+    "Direct Save failed: %s", "Crash Record failed: %s",
 };
 
 }  // namespace
@@ -293,6 +302,20 @@ std::string updateErrorText(Language language, const std::string& error) {
         return en ? "The updater didn't run" : "更新の仕組みが動きませんでした";
     }
     return en ? "Something went wrong" : "うまくいきませんでした";
+}
+
+std::string fillFormat(const char* format, std::initializer_list<std::string> values) {
+    std::string out;
+    auto next = values.begin();
+    for (const char* p = format; *p != '\0'; ++p) {
+        if (p[0] == '%' && p[1] == 's') {
+            if (next != values.end()) out += *next++;
+            ++p;
+        } else {
+            out += *p;
+        }
+    }
+    return out;
 }
 
 const char* languageCode(Language language) {

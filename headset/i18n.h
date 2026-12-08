@@ -4,6 +4,7 @@
 
 #include "widget_text.h"  // the widgets' strings (core/render)
 
+#include <initializer_list>
 #include <string>
 
 /** 表示の言語。 */
@@ -190,6 +191,14 @@ struct UiText {
     const char* crashRecordHint;
     const char* rowPowerOff;         ///< "Last power-off: ", then the reason
     const char* powerOffUnknown;     ///< the journal had no reason
+    // the cards' status lines (SessionService; only %s, filled by fillFormat)
+    const char* recordingFormat;          ///< "Recording %s": m:ss so far
+    const char* recordedFormat;           ///< "Recorded %s s": rows written
+    const char* recordFailedFormat;       ///< "Direct Record failed: %s": why
+    const char* cantWriteFormat;          ///< "can't write %s": the file or folder
+    const char* savedFormat;              ///< "Saved %s (%s s)": the time, seconds in the window
+    const char* saveFailedFormat;         ///< "Direct Save failed: %s": why
+    const char* crashRecordFailedFormat;  ///< "Crash Record failed: %s": why
 };
 
 /**
@@ -228,6 +237,16 @@ std::string updateErrorText(Language language, const std::string& error);
  */
 std::string profileStatusText(Language language, const std::string& what, const std::string& name,
                               const std::string& error);
+
+/**
+ * 文言の表の書式の %s に、値を順に入れる（%s だけの書式用。余った %s は空になる）。
+ * @param format 書式
+ * @param values 入れる値
+ * @return 文言
+ * @example
+ * fillFormat("Saved %s (%s s)", {"13:05:09", "600"}) // "Saved 13:05:09 (600 s)"
+ */
+std::string fillFormat(const char* format, std::initializer_list<std::string> values);
 
 /**
  * 設定ファイルに書く言語の名前。

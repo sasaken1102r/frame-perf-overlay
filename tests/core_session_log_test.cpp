@@ -34,6 +34,7 @@ using namespace frame_perf_overlay::slog;
 namespace fs = std::filesystem;
 
 constexpr float kNaN = std::numeric_limits<float>::quiet_NaN();
+const WidgetText& kEn = widgetText(WidgetLanguage::En);
 
 bool near(double a, double b, double eps = 1e-3) {
     return std::fabs(a - b) <= eps;
@@ -854,7 +855,7 @@ void endCardLines() {
     auto ended = log.takeEnded();
     CHECK(ended.size() == 1);
     if (ended.empty()) return;
-    const std::vector<std::string> lines = endCard(*ended[0], cols);
+    const std::vector<std::string> lines = endCard(*ended[0], cols, kEn);
     std::string all;
     for (const std::string& l : lines) all += l + "\n";
     CHECK(lines.size() == 5);
@@ -877,13 +878,90 @@ void endCardLines() {
     auto e2 = small.takeEnded();
     CHECK(e2.size() == 1);
     if (!e2.empty()) {
-        const auto l2 = endCard(*e2[0], one);
+        const auto l2 = endCard(*e2[0], one, kEn);
         CHECK(l2.size() == 2);
         CHECK(l2.size() == 2 && l2[1] == "fps avg 60.0 · 0 dropped");
     }
     SessionData blank;
     blank.info = a;
-    CHECK(endCard(blank, cols).size() == 1);
+    CHECK(endCard(blank, cols, kEn).size() == 1);
+}
+
+// The cards shown come from the strings' table (the panel's language); the summary file's card is always English. PC
+// streaming's session is stored as "PC stream" and shown by its key in the table's words
+void cardsFollowTheLanguage() {
+    WidgetText other = kEn;  // a stand-in translation
+    other.durationMinutesFormat = "%lld m %02lld s";
+    other.cardFpsFormat = "FPS %.1f / %.0f";
+    other.cardPeak = "MAX ";
+    other.cardCpu = "C";
+    other.lastSession = "LAST ";
+    other.pcStream = "PC-STREAM";
+    const std::vector<LogColumn> cols = {
+        {metric::kFrameAppFps, LogKind::Gauge, 0, 150, 150, true},
+        {metric::kTempCpuC, LogKind::Gauge, 0, 120, 240, false},
+    };
+    SessionLog log(cols, "headset");
+    const SessionInfo pc = info(1, kPcStreamAppKey, kPcStreamName, 1000);
+    for (int64_t t = 1000; t < 1100; ++t) {
+        log.observe(pc, t);
+        log.add(t, {72.0f, 60.0f});
+    }
+    log.endAll();
+    auto ended = log.takeEnded();
+    CHECK(ended.size() == 1);
+    if (ended.empty()) return;
+    const SessionData& s = *ended[0];
+    const std::vector<std::string> card = endCard(s, cols, other);
+    CHECK(card.size() == 3);
+    CHECK(card.size() == 3 && card[0] == "PC-STREAM · 1 m 39 s");
+    CHECK(card.size() == 3 && card[1] == "FPS 72.0 / 0");
+    CHECK(card.size() == 3 && card[2] == "MAX C 60 °C");
+    const std::vector<std::string> last = shortCard(s, cols, other);
+    CHECK(!last.empty() && last[0] == "LAST PC-STREAM · 1 m 39 s");
+    // English: the stored name
+    CHECK(endCard(s, cols, kEn)[0] == "PC stream · 1 min 39 s");
+    // the file: English card, the stored name, the stored name in the file name
+    JsonValue root;
+    std::string error;
+    CHECK(parseJson(summaryJson(s, cols), root, error));
+    const JsonValue* name = root.get("app_name");
+    CHECK(name != nullptr && name->text == "PC stream");
+    const JsonValue* stored = root.get("card");
+    CHECK(stored != nullptr && stored->items.size() == 3);
+    if (stored != nullptr && stored->items.size() == 3) {
+        CHECK(stored->items[0].text == "PC stream · 1 min 39 s");
+        CHECK(stored->items[1].text == "fps avg 72.0 · 0 dropped");
+        CHECK(stored->items[2].text == "Peak CPU 60 °C");
+    }
+    CHECK(fileSafeApp(s.info) == "PC-stream");
+}
+
+// general.last_power_off / general.crash_log_note are stored in English and shown in the panel's language
+void logNotesAreShownInTheLanguage() {
+    WidgetText other = kEn;
+    other.crashLogKeptFormat = "KEPT <%s>";
+    other.powerOffRestart = "RESTART";
+    other.powerOffShutdown = "SHUTDOWN";
+    const std::string stored = crashLogKeptText(kEn, "12:55");
+    CHECK(stored == "Crash log kept (12:55)");
+    CHECK(logNoteText(kEn, stored) == stored);
+    CHECK(logNoteText(other, stored) == "KEPT <12:55>");
+    CHECK(logNoteText(other, "Normal restart") == "RESTART");
+    CHECK(logNoteText(other, "Normal shutdown") == "SHUTDOWN");
+    CHECK(logNoteText(other, "POFF 0x02 OFF 0x80 Soft reset") == "POFF 0x02 OFF 0x80 Soft reset");  // raw: as it is
+    CHECK(logNoteText(other, "Crash log kept ()") == "Crash log kept ()");  // no time: not ours, as it is
+    CHECK(logNoteText(other, "").empty());
+    // every table has every Logs string (a missing one would be a null pointer)
+    for (const WidgetLanguage l : {WidgetLanguage::Ja, WidgetLanguage::En}) {
+        const WidgetText& t = widgetText(l);
+        for (const char* s : {t.durationHoursFormat, t.durationMinutesFormat, t.cardFpsFormat, t.cardPowerFormat,
+                              t.cardBatteryFormat, t.cardPeak, t.cardCpu, t.cardGpu, t.cardBattery, t.lastSession,
+                              t.shortBatteryFormat, t.shortPeakCpuFormat, t.pcStream, t.crashLogKeptFormat,
+                              t.powerOffRestart, t.powerOffShutdown}) {
+            CHECK(s != nullptr && s[0] != '\0');
+        }
+    }
 }
 
 // ---- Direct Record / Direct Save summaries: emptySummary + addToSummary ----
@@ -943,7 +1021,7 @@ void shortCardLines() {
     auto ended = log.takeEnded();
     CHECK(ended.size() == 1);
     if (ended.empty()) return;
-    const std::vector<std::string> lines = shortCard(*ended[0], cols);
+    const std::vector<std::string> lines = shortCard(*ended[0], cols, kEn);
     CHECK(lines.size() == 3);
     if (lines.size() == 3) {
         CHECK(lines[0] == "Last: Game · 1 min 39 s");
@@ -963,7 +1041,7 @@ void shortCardLines() {
     auto e2 = small.takeEnded();
     CHECK(e2.size() == 1);
     if (!e2.empty()) {
-        const auto l2 = shortCard(*e2[0], fpsOnly);
+        const auto l2 = shortCard(*e2[0], fpsOnly, kEn);
         CHECK(l2.size() == 2);
         CHECK(l2.size() == 2 && l2[1] == "fps avg 60.0 · 0 dropped");
     }
@@ -971,7 +1049,7 @@ void shortCardLines() {
     // no samples at all: just the title
     SessionData blank;
     blank.info = a;
-    CHECK(shortCard(blank, cols).size() == 1);
+    CHECK(shortCard(blank, cols, kEn).size() == 1);
 }
 
 // ---- sampleColumns ----
@@ -1054,7 +1132,7 @@ void noAppEndsTheSessionWhereTheAppLeft() {
     CHECK(root.get("end_unix") != nullptr && root.get("end_unix")->number == 1120);
     CHECK(root.get("duration_s") != nullptr && root.get("duration_s")->number == 120);
     CHECK(root.get("data_s") != nullptr && root.get("data_s")->number == 120);
-    const std::vector<std::string> card = endCard(s, smallColumns());
+    const std::vector<std::string> card = endCard(s, smallColumns(), kEn);
     CHECK(!card.empty() && card[0] == "A · 2 min 00 s");
 }
 
@@ -1662,6 +1740,8 @@ int main() {
     pruneSkipsTheOpenRecord();
     recordWriterFlushesOnBoundary();
     endCardLines();
+    cardsFollowTheLanguage();
+    logNotesAreShownInTheLanguage();
     emptySummaryAndAddToSummary();
     shortCardLines();
     sampleColumnsFreshness();

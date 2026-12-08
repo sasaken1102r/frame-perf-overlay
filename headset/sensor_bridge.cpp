@@ -14,9 +14,6 @@ namespace metric = frame_perf_overlay::metric;
 
 namespace {
 
-/** While PC-streaming, the headset's scene app is vrlink itself: the session is called "PC stream". */
-constexpr const char* kVrlinkAppKey = "vrlink.client";
-
 std::string batteryStatusString(int64_t code) {
     using frame_perf_overlay::BatteryStatus;
     switch (static_cast<BatteryStatus>(code)) {
@@ -124,7 +121,8 @@ void SensorBridge::refreshSceneApp(double now) {
     // PC streaming's scene app is vrlink, not the game, so that session is "PC stream" (General's App row keeps
     // what SteamVR says)
     const int32_t before = session_.current().id;
-    const std::string sessionName = app.key == kVrlinkAppKey ? std::string("PC stream") : app.name;
+    const std::string sessionName =
+        app.key == frame_perf_overlay::kPcStreamAppKey ? std::string(frame_perf_overlay::kPcStreamName) : app.name;
     if (session_.update(app.key, sessionName, static_cast<int64_t>(std::time(nullptr)))) {
         const frame_perf_overlay::SessionInfo& s = session_.current();
         std::fprintf(stderr, "[session] %s session %d: %s (%s), scene pid %u\n",

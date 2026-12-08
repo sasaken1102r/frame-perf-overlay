@@ -5,12 +5,14 @@
 #pragma once
 
 #include "crash_recorder.h"
+#include "i18n.h"
 #include "logs_ui.h"
 #include "metric_store.h"
 #include "session_log.h"
 #include "session_tracker.h"
 
 #include <cstdint>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -62,6 +64,11 @@ public:
      * may be and still count (slog::freshValue).
      */
     void setUpdateInterval(double seconds) { perUpdateSec_ = seconds; }
+    /**
+     * The language of what ui() and hudCard() say (the config's language; English until called). Changing it says
+     * everything again in the new one. The files stay English.
+     */
+    void setLanguage(Language language);
     /** The crash recorder on / off (the config's crash_recorder). */
     void setCrashRecorder(bool on);
     /** @return the sources the scheduler must keep reading for the crash recorder (empty when it's off) */
@@ -87,8 +94,26 @@ private:
     crashrec::CrashRecorder crash_;
     LogsUiState ui_;
     int64_t lastUnix_ = 0;
-    std::vector<std::string> hudCard_;
     double hudCardUntil_ = 0;
+    // What the Logs page and the end card say, kept as facts and put into words by refreshUi (in language_)
+    Language language_ = Language::En;
+    /** Direct Record's line: nothing yet, "Recording m:ss", "Recorded N s", can't write its CSV, couldn't start. */
+    enum class RecordStatus { None, Recording, Recorded, WriteFailed, StartFailed };
+    RecordStatus recordStatus_ = RecordStatus::None;
+    int64_t recordCount_ = 0;   ///< Recording: seconds so far; Recorded: rows
+    std::string recordError_;   ///< StartFailed: why
+    /** Direct Save's line: nothing yet, "Saved hh:mm:ss (N s)", failed. */
+    enum class SaveStatus { None, Saved, Failed };
+    SaveStatus saveStatus_ = SaveStatus::None;
+    int64_t savedUnix_ = 0;
+    size_t savedSeconds_ = 0;
+    std::string saveError_;      ///< Failed: why ("" with saveCantWrite_: the folder couldn't be written)
+    std::string saveCantWrite_;  ///< Failed: the folder, when there's no other reason
+    std::string crashNote_;      ///< "Crash log kept (hh:mm)" as stored (English), "" = none
+    std::string crashError_;     ///< Crash Record couldn't start: why
+    std::string powerOff_;       ///< the last power-off as decoded (English), "" = unknown
+    /** The last ended session's stats (no timeline): the Logs page's last session and the end card. */
+    std::unique_ptr<frame_perf_overlay::slog::SessionData> lastSession_;
     uint64_t sessionsWritten_ = 0;
     uint64_t sessionsSkipped_ = 0;
     bool sessionLogs_ = false;
@@ -97,5 +122,10 @@ private:
     void writeEnded(double now);
     /** Direct Record off (or exit): closes the CSV and writes the window's summary next to it. */
     void closeRecord();
-    void changed() { ++ui_.revision; }
+    /** Puts the facts above into ui_'s lines, in language_. */
+    void refreshUi();
+    void changed() {
+        refreshUi();
+        ++ui_.revision;
+    }
 };

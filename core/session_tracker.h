@@ -23,6 +23,14 @@ struct SessionInfo {
  */
 constexpr int64_t kSessionDetourSec = 60;
 
+/** While PC-streaming, the headset's scene app is vrlink itself, not the game. */
+constexpr const char* kPcStreamAppKey = "vrlink.client";
+/**
+ * That session's name, as stored (the summary's app_name, the file name). What's shown is in the panel's language
+ * (WidgetText::pcStream).
+ */
+constexpr const char* kPcStreamName = "PC stream";
+
 /**
  * Applies the session rules:
  * - a new session starts only when a non-empty app key differs from the current session's key,
