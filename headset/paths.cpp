@@ -29,6 +29,10 @@ std::string dataHome() {
     return envOr("XDG_DATA_HOME", envOr("HOME", ".") + "/.local/share");
 }
 
+std::string stateDir() {
+    return envOr("XDG_STATE_HOME", envOr("HOME", ".") + "/.local/state") + "/" + kAppName;
+}
+
 std::string debugDumpPath() {
     return runtimeDir() + "/" + kAppName + "-debug-" + std::to_string(::getuid()) + ".txt";
 }

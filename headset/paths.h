@@ -14,6 +14,9 @@ std::string runtimeDir();
 /** @return $XDG_DATA_HOME, else ~/.local/share */
 std::string dataHome();
 
+/** @return where the logs go: $XDG_STATE_HOME/frame-perf-overlay, else ~/.local/state/frame-perf-overlay */
+std::string stateDir();
+
 /** @return where a running instance writes its debug dump (tmpfs, never the disk) */
 std::string debugDumpPath();
 

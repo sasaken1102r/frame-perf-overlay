@@ -2,6 +2,22 @@
 
 ## 未リリース
 
+### Logs (finaea's PR)
+
+- A fourth page in the Perf tab, **Logs**, after Profiles, with four ways to keep a log of the readings. Each works on its own, and all are off by default:
+  - **Session Record** (saved as `session_logs`): detects when a game starts and logs it until it exits, a summary (`.json`) and a timeline (`.csv.gz`, once a second) in `~/.local/state/frame-perf-overlay/sessions/`, the last 10. They're written once, when the game ends. A short trip to SteamVR Home and back stays one game; a game with less than a minute of readings isn't saved. A card with the game's summary shows over the panel for 10 seconds when it ends
+  - **Direct Record**: logs from On to Off, even with the panel hidden (`saves/`). Off at every start, not saved
+  - **Direct Save**: the last 10 minutes, right now (`saves/`, the last 20 with Direct Record's files)
+  - **Crash Record** (saved as `crash_recorder`): the last 10 minutes of battery, power, temperatures, fan and throttling in a loop on disk, kept as a CSV in `crashes/` (the last 5) when the app didn't quit cleanly, with **Crash log kept (hh:mm)** on the next start (Logs page, and General with Compact off)
+- The last power-off reason: once per boot, from this boot's kernel log through the systemd journal (the older `qcom-pon` lines and Linux 7.2's `PON: … [0x..]:` lines), remembered in `power_off.json`. Shown on the Crash Record card
+- General with Compact off adds two rows, each only when there's something to show: **Power-off** (the last power-off reason) and **Crash** (a crash log kept at start). Compact General is unchanged and reads nothing extra, so the default layout looks the same
+- With Session Record off, a panel on a hand stops reading while it's faded out, as before. With it on, the readings go on while the panel is switched on (the panel is still only drawn while it's shown), so a game's log has no holes. Direct Record reads with the panel hidden too; Crash Record reads only its own readings
+- New settings keys `session_logs` and `crash_recorder`, written only when on: a settings file without them reads and saves exactly as before
+- New build dependencies: zlib (the `.csv.gz` timelines) and libsystemd (`sd_journal`, for the power-off reason). Both are on SteamOS already
+- `--dump-settings-png --preview-page logs` draws the Logs page with sample states; `--dump-png --fake-end-card` draws the end-of-session card and General's two rows
+- The new strings are in English for now
+- Tests: the session tracker, the session log (summary, timeline, files, Direct Record, end card), Crash Record's loop, the power-off decoder, the service the main loop drives, old settings files saving unchanged, and compact General staying the same
+
 ### 部屋に固定（finaea さんの PR #6）
 
 - 「配置」のページの固定先に 4 つめ、**部屋**を足した: パネルは頭や手に付いていかず、部屋（SteamVR の立っている空間）の決まった場所にとどまる。初めて選ぶと、目の高さで 1 m 前に、自分の方を向いて出る

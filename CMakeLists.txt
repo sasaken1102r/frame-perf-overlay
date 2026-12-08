@@ -15,6 +15,9 @@ pkg_check_modules(CAIRO REQUIRED IMPORTED_TARGET cairo)
 pkg_check_modules(FREETYPE REQUIRED IMPORTED_TARGET freetype2)
 pkg_check_modules(VULKAN REQUIRED IMPORTED_TARGET vulkan)
 pkg_check_modules(LIBNL REQUIRED IMPORTED_TARGET libnl-genl-3.0)
+# Logs: zlib for the timelines (.csv.gz), libsystemd's sd_journal for the last power-off reason (kernel journal)
+find_package(ZLIB REQUIRED)
+pkg_check_modules(SYSTEMD REQUIRED IMPORTED_TARGET libsystemd)
 
 # core/: platform-free C++17 (metric registry, value store, demand-driven scheduler, the widget layout and its edits)
 add_library(frame-perf-core STATIC
@@ -26,9 +29,16 @@ add_library(frame-perf-core STATIC
   core/layout.cpp
   core/layout_edit.cpp
   core/atomic_file.cpp
+  core/session_tracker.cpp
 )
 target_include_directories(frame-perf-core PUBLIC core)
 target_compile_options(frame-perf-core PRIVATE -Wall -Wextra)
+
+# core/session_log: the session logs (summaries, .csv.gz timelines, files). Apart from frame-perf-core so only what
+# writes logs needs zlib
+add_library(frame-perf-session STATIC core/session_log.cpp)
+target_link_libraries(frame-perf-session PUBLIC frame-perf-core ZLIB::ZLIB)
+target_compile_options(frame-perf-session PRIVATE -Wall -Wextra)
 
 # core/render/: drawing helpers, the widgets and the grid renderer (cairo + freetype only)
 add_library(frame-perf-render STATIC
@@ -65,6 +75,9 @@ add_executable(frame-perf-overlay
   headset/i18n.cpp
   headset/autostart.cpp
   headset/paths.cpp
+  headset/session_service.cpp
+  headset/crash_recorder.cpp
+  headset/power_off.cpp
   vendor/frame-updater/cpp/update_check.cpp
 )
 target_include_directories(frame-perf-overlay PRIVATE headset third_party/openvr vendor/frame-updater/cpp)
@@ -74,7 +87,7 @@ target_compile_options(frame-perf-overlay PRIVATE -Wall -Wextra)
 option(FRAME_PERF_OPTIMIZE_SIZE "Optimize the release overlay for installed size" ON)
 include(CheckIPOSupported)
 check_ipo_supported(RESULT PERF_IPO_SUPPORTED OUTPUT PERF_IPO_ERROR)
-foreach(target frame-perf-overlay frame-perf-core frame-perf-render)
+foreach(target frame-perf-overlay frame-perf-core frame-perf-render frame-perf-session)
   if(FRAME_PERF_OPTIMIZE_SIZE)
     target_compile_options(${target} PRIVATE $<$<CONFIG:Release>:-Os>)
   endif()
@@ -89,6 +102,8 @@ target_link_options(frame-perf-overlay PRIVATE $<$<CONFIG:Release>:-Wl,--gc-sect
 target_compile_definitions(frame-perf-overlay PRIVATE FRAME_PERF_OVERLAY_VERSION="${PROJECT_VERSION}")
 target_link_libraries(frame-perf-overlay PRIVATE
   frame-perf-render
+  frame-perf-session
+  PkgConfig::SYSTEMD
   PkgConfig::CAIRO
   PkgConfig::FREETYPE
   PkgConfig::VULKAN
@@ -219,4 +234,35 @@ if(BUILD_TESTING)
   target_compile_options(detached-test PRIVATE -Wall -Wextra)
   target_link_libraries(detached-test PRIVATE frame-perf-core)
   add_test(NAME detached COMMAND detached-test)
+
+  # Logs: the session tracker (platform-free), the session log (summary, timeline, gzip, files, Record, end card),
+  # Crash Record's ring, the power-off decoder, and the service the main loop drives
+  add_executable(core-session-test tests/core_session_test.cpp)
+  target_compile_options(core-session-test PRIVATE -Wall -Wextra)
+  target_link_libraries(core-session-test PRIVATE frame-perf-core)
+  add_test(NAME core-session COMMAND core-session-test)
+
+  add_executable(core-session-log-test tests/core_session_log_test.cpp)
+  target_compile_options(core-session-log-test PRIVATE -Wall -Wextra)
+  target_link_libraries(core-session-log-test PRIVATE frame-perf-session)
+  add_test(NAME core-session-log COMMAND core-session-log-test)
+
+  add_executable(crash-recorder-test tests/crash_recorder_test.cpp headset/crash_recorder.cpp)
+  target_include_directories(crash-recorder-test PRIVATE headset)
+  target_compile_options(crash-recorder-test PRIVATE -Wall -Wextra)
+  target_link_libraries(crash-recorder-test PRIVATE frame-perf-session)
+  add_test(NAME crash-recorder COMMAND crash-recorder-test)
+
+  add_executable(power-off-test tests/power_off_test.cpp headset/power_off.cpp)
+  target_include_directories(power-off-test PRIVATE headset)
+  target_compile_options(power-off-test PRIVATE -Wall -Wextra)
+  target_link_libraries(power-off-test PRIVATE frame-perf-core PkgConfig::SYSTEMD)
+  add_test(NAME power-off COMMAND power-off-test)
+
+  add_executable(session-service-test tests/session_service_test.cpp headset/session_service.cpp
+                 headset/crash_recorder.cpp headset/power_off.cpp)
+  target_include_directories(session-service-test PRIVATE headset)
+  target_compile_options(session-service-test PRIVATE -Wall -Wextra)
+  target_link_libraries(session-service-test PRIVATE frame-perf-session PkgConfig::SYSTEMD)
+  add_test(NAME session-service COMMAND session-service-test)
 endif()

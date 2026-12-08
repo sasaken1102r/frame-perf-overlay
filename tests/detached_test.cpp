@@ -1,5 +1,5 @@
 // Room (Attachment::Detached): the pose maths (grab, place in front, face, nudge, rotate, curve) and the config's
-// detached_pose / detached_curve_deg keys.
+// detached_pose / detached_curve_deg keys, and the Logs keys (session_logs / crash_recorder) leaving old configs alone.
 // Pure maths on OpenVR's matrix type; no SteamVR needed.
 #include "config.h"
 #include "detached.h"
@@ -903,6 +903,135 @@ void testRoomThenBackAndReset() {
     CHECK(back.detachedPose.valid && back.detachedCurveDeg == 0 && back.attachment == Attachment::Head);
 }
 
+// Logs: "session_logs" / "crash_recorder" are written only when on, so a config from before them keeps its bytes
+void testLogsKeysLeaveOldConfigsAlone() {
+    std::string error;
+    std::vector<std::string> warnings;
+    const auto noLogsKeys = [](const std::string& text) {
+        return text.find("session_logs") == std::string::npos && text.find("crash_recorder") == std::string::npos;
+    };
+    CHECK(!Config().sessionLogs && !Config().crashRecorder);
+
+    // What a config that never used Logs looks like: head / left wrist / right wrist, first save, load -> save, Reset
+    const std::string defaultPath = tempDir + "/logs-default.json";
+    CHECK(saveConfig(defaultPath, Config(), error));
+    for (const Attachment a : {Attachment::Head, Attachment::LeftWrist, Attachment::RightWrist}) {
+        Config c;
+        c.attachment = a;
+        const std::string first = tempDir + "/logs-first.json";
+        const std::string second = tempDir + "/logs-second.json";
+        const std::string reset = tempDir + "/logs-reset.json";
+        CHECK(saveConfig(first, c, error));
+        CHECK(noLogsKeys(readFile(first)));
+        Config back;
+        warnings.clear();
+        CHECK(loadConfig(first, back, warnings, error));
+        CHECK(warnings.empty());
+        CHECK(!back.sessionLogs && !back.crashRecorder);
+        CHECK(saveConfig(second, back, error));
+        CHECK(readFile(first) == readFile(second));  // load -> save is stable
+        resetDisplaySettings(back);
+        CHECK(saveConfig(reset, back, error));
+        CHECK(noLogsKeys(readFile(reset)));
+        CHECK(readFile(reset) == readFile(defaultPath));  // Reset lands on the default config's bytes
+    }
+
+    // a v0.4.0-style hand file (no logs keys, no detached_* keys)
+    const std::string hand = tempDir + "/logs-v040.json";
+    writeFile(hand,
+              "{\n  \"visible\": true,\n  \"attachment\": \"left_wrist\",\n  \"width_m\": 0.4,\n  \"alpha\": 0.9,\n"
+              "  \"position\": { \"x\": 0.0, \"y\": -0.1, \"z\": -0.5 },\n  \"clock_format\": 24\n}\n");
+    {
+        Config c;
+        warnings.clear();
+        CHECK(loadConfig(hand, c, warnings, error));
+        CHECK(warnings.empty());
+        CHECK(!c.sessionLogs && !c.crashRecorder);
+        const std::string out1 = tempDir + "/logs-v040-1.json";
+        const std::string out2 = tempDir + "/logs-v040-2.json";
+        CHECK(saveConfig(out1, c, error));
+        CHECK(noLogsKeys(readFile(out1)));
+        Config again;
+        warnings.clear();
+        CHECK(loadConfig(out1, again, warnings, error));
+        CHECK(warnings.empty());
+        CHECK(saveConfig(out2, again, error));
+        CHECK(readFile(out1) == readFile(out2));
+        resetDisplaySettings(c);
+        CHECK(saveConfig(out2, c, error));
+        CHECK(noLogsKeys(readFile(out2)));
+        CHECK(readFile(out2) == readFile(defaultPath));
+    }
+
+    // The only thing the keys add is their own line: remove them and the bytes are the keys-off file's
+    {
+        Config off;
+        off.attachment = Attachment::RightWrist;
+        Config on = off;
+        on.sessionLogs = true;
+        on.crashRecorder = true;
+        const std::string offPath = tempDir + "/logs-off.json";
+        const std::string onPath = tempDir + "/logs-on.json";
+        CHECK(saveConfig(offPath, off, error));
+        CHECK(saveConfig(onPath, on, error));
+        std::string text = readFile(onPath);
+        CHECK(text.find("  \"session_logs\": true,\n") != std::string::npos);
+        CHECK(text.find("  \"crash_recorder\": true,\n") != std::string::npos);
+        for (const char* line : {"  \"session_logs\": true,\n", "  \"crash_recorder\": true,\n"}) {
+            const size_t at = text.find(line);
+            if (at != std::string::npos) text.erase(at, std::string(line).size());
+        }
+        CHECK(text == readFile(offPath));
+    }
+
+    // On: loads, saves back as true (each key on its own), no warnings; turning it off removes the key
+    for (int mask = 1; mask < 4; ++mask) {
+        const bool logs = (mask & 1) != 0, crash = (mask & 2) != 0;
+        const std::string path = tempDir + "/logs-onkeys.json";
+        writeFile(path, std::string("{ ") + (logs ? "\"session_logs\": true" : "\"session_logs\": false") + ", " +
+                            (crash ? "\"crash_recorder\": true" : "\"crash_recorder\": false") + " }");
+        Config c;
+        warnings.clear();
+        CHECK(loadConfig(path, c, warnings, error));
+        CHECK(warnings.empty());
+        CHECK(c.sessionLogs == logs && c.crashRecorder == crash);
+        const std::string saved = tempDir + "/logs-onkeys-out.json";
+        CHECK(saveConfig(saved, c, error));
+        const std::string text = readFile(saved);
+        CHECK((text.find("\"session_logs\": true") != std::string::npos) == logs);
+        CHECK((text.find("\"crash_recorder\": true") != std::string::npos) == crash);
+        CHECK(text.find("session_logs\": false") == std::string::npos);  // never written as false
+        CHECK(text.find("crash_recorder\": false") == std::string::npos);
+        Config back;
+        warnings.clear();
+        CHECK(loadConfig(saved, back, warnings, error));
+        CHECK(warnings.empty());
+        CHECK(back.sessionLogs == logs && back.crashRecorder == crash);
+        // Reset is the display settings; the log switches are a choice of their own and stay
+        resetDisplaySettings(back);
+        CHECK(back.sessionLogs == logs && back.crashRecorder == crash);
+        // off: the keys go
+        back.sessionLogs = false;
+        back.crashRecorder = false;
+        CHECK(saveConfig(saved, back, error));
+        CHECK(noLogsKeys(readFile(saved)));
+        CHECK(readFile(saved) == readFile(defaultPath));
+    }
+
+    // a wrong type warns about the key and keeps the default
+    {
+        const std::string path = tempDir + "/logs-badtype.json";
+        writeFile(path, "{ \"session_logs\": \"yes\", \"crash_recorder\": 1 }");
+        Config c;
+        warnings.clear();
+        CHECK(loadConfig(path, c, warnings, error));
+        CHECK(!c.sessionLogs && !c.crashRecorder);
+        CHECK(anyWarningMentions(warnings, "session_logs"));
+        CHECK(anyWarningMentions(warnings, "crash_recorder"));
+        CHECK(!anyWarningMentions(warnings, "unknown"));
+    }
+}
+
 }  // namespace
 
 int main() {
@@ -931,6 +1060,7 @@ int main() {
     testConfigCurve();
     testOldConfigStaysClean();
     testRoomThenBackAndReset();
+    testLogsKeysLeaveOldConfigsAlone();
 
     std::error_code ec;
     std::filesystem::remove_all(tempDir, ec);

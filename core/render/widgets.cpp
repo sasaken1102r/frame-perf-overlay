@@ -1093,6 +1093,18 @@ void drawGeneral(const Pen& pen, double x, double y, const WidgetInstance& w, co
                    kText);
     hx += drawApprox(pen, hx, ry, 15, kText);
     pen.text(hx, ry, num(f(ctx, kSelfPowerW), 2) + " W", 15, kText);
+    // Why the headset last powered off (read once per boot), and a crash log kept at start: each row only when
+    // there's something to show
+    if (ok(ctx, kLastPowerOff)) {
+        ry += kLineH;
+        pen.text(cx, ry, t.powerOff, 15, kTextMuted);
+        pen.text(valueX, ry, ellipsize(pen, text(ctx, kLastPowerOff), 15, right - valueX), 15, kText);
+    }
+    if (ok(ctx, kCrashLogNote)) {
+        ry += kLineH;
+        pen.text(cx, ry, t.crashLog, 15, kTextMuted);
+        pen.text(valueX, ry, ellipsize(pen, text(ctx, kCrashLogNote), 15, right - valueX), 15, kWarn, true);
+    }
 }
 
 void drawProcessList(const Pen& pen, double x, double y, const WidgetInstance& w, const WidgetContext& ctx) {
@@ -1185,6 +1197,9 @@ int widgetHeight(const WidgetInstance& w, const WidgetContext* ctx) {
         case WidgetType::General: {
             int rows = ctx && ctx->clockFormat == 0 ? 1 : 2;
             if (more) rows += 3;  // uptime, app, HUD cost
+            // Full card only: the last power-off and a kept crash log, each when known
+            if (more && ctx && ok(*ctx, kLastPowerOff)) ++rows;
+            if (more && ctx && ok(*ctx, kCrashLogNote)) ++rows;
             return static_cast<int>(kTop) + 20 + rows * static_cast<int>(kLineH) + 12;
         }
         case WidgetType::None: break;

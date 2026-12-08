@@ -63,7 +63,16 @@ constexpr double kQuitW = 230;
 // The Layout page: the lanes on the left, the palette on the right (same height as the placement cards)
 constexpr double kEditorCardW = 1000;
 constexpr double kPaletteCardX = kPad + kEditorCardW + kCardGap;
-constexpr double kPageSwitchW = 420;  // three pages
+constexpr double kPageSwitchW = 560;  // four pages
+// The Logs page: the explanation on the left (no card), then a 2×2 grid of cards, one per way to log:
+// Session Record | Direct Record / Direct Save | Crash Record. Each card: name + control, description, status
+constexpr double kLogLeftW = 410;
+constexpr double kLogGridX = kPad + kLogLeftW + kCardGap + 2;  // 464
+constexpr double kLogCardW = (kWidth - kPad - kLogGridX - kCardGap) / 2;
+constexpr double kLogCardH = (kCardH - kCardGap) / 2;
+constexpr double kLogCtlW = 230;  // the On / Off pill or Save now, top right in its card
+constexpr double kLogCtlH = 52;
+constexpr double kLogCtlTop = 16;  // from the card's top
 // The Profiles page: the list (left), the selected profile's actions (right)
 constexpr double kProfListW = 640;
 constexpr double kProfRowH = 44;
@@ -86,6 +95,21 @@ constexpr double kFadeAngleStepDeg = 5;     // 消える角度の刻み
  */
 constexpr double rowY(int row) {
     return kRowY0 + row * kRowStep;
+}
+
+/** @return the left edge of Logs card i (0 Session Record, 1 Direct Record, 2 Direct Save, 3 Crash Record) */
+constexpr double logCardX(int i) {
+    return kLogGridX + (i % 2) * (kLogCardW + kCardGap);
+}
+
+/** @return the top edge of Logs card i */
+constexpr double logCardY(int i) {
+    return kCardY + (i / 2) * (kLogCardH + kCardGap);
+}
+
+/** @return the left edge of Logs card i's control (top right in the card) */
+constexpr double logCtlX(int i) {
+    return logCardX(i) + kLogCardW - kCardPad - kLogCtlW;
 }
 
 /** 位置のプリセット（距離 0.5m での x, y）。 */
@@ -289,7 +313,8 @@ bool sameDisplaySettings(const Config& a, const Config& b) {
            a.rollDeg == b.rollDeg && !(a.leftWrist != b.leftWrist) && !(a.rightWrist != b.rightWrist) &&
            a.wristFade == b.wristFade && a.wristFadeEndDeg == b.wristFadeEndDeg && a.clockFormat == b.clockFormat &&
            a.widthM == b.widthM && a.alpha == b.alpha && a.detachedPose == b.detachedPose &&
-           a.detachedCurveDeg == b.detachedCurveDeg;
+           a.detachedCurveDeg == b.detachedCurveDeg && a.sessionLogs == b.sessionLogs &&
+           a.crashRecorder == b.crashRecorder;
 }
 
 /** Splits text into lines no wider than maxW (greedy, at spaces). */
@@ -482,6 +507,10 @@ bool applySettingsAction(SettingsAction action, Config& config, double angleStep
         case SettingsAction::Reset: resetDisplaySettings(config); break;
         case SettingsAction::LanguageJa: config.language = Language::Ja; break;
         case SettingsAction::LanguageEn: config.language = Language::En; break;
+        case SettingsAction::SessionLogsOn: config.sessionLogs = true; break;
+        case SettingsAction::SessionLogsOff: config.sessionLogs = false; break;
+        case SettingsAction::CrashRecorderOn: config.crashRecorder = true; break;
+        case SettingsAction::CrashRecorderOff: config.crashRecorder = false; break;
         case SettingsAction::AutostartOn:   // 自動起動は設定ファイルではなく systemd なので呼び出し側で扱う
         case SettingsAction::AutostartOff:
         case SettingsAction::Quit:  // 終了は呼び出し側で扱う
@@ -511,6 +540,10 @@ bool applySettingsAction(SettingsAction action, Config& config, double angleStep
         case SettingsAction::ProfileDelete:
         case SettingsAction::ProfileReset:
         case SettingsAction::BringInFront:  // needs the HMD pose: the caller does it
+        case SettingsAction::PageLogs:      // the page is the panel's own state
+        case SettingsAction::RecordOn:      // Direct Record and Direct Save are the caller's (never saved)
+        case SettingsAction::RecordOff:
+        case SettingsAction::SaveNow:
         case SettingsAction::None: break;
     }
     return !sameDisplaySettings(config, before);
@@ -557,6 +590,17 @@ void SettingsPanel::layoutButtons() {
     // The Layout page's cards are the editor's; only the header and the footer have buttons here
     if (mode_ == ButtonMode::Layout) return;
     if (mode_ == ButtonMode::Profiles) return;  // its rows and buttons are placed as they're drawn
+    if (mode_ == ButtonMode::Logs) {  // the four cards' controls, top right in each
+        const auto pill = [&](int card, SettingsAction on, SettingsAction off) {
+            add(on, logCtlX(card), logCardY(card) + kLogCtlTop, kLogCtlW / 2, kLogCtlH);
+            add(off, logCtlX(card) + kLogCtlW / 2, logCardY(card) + kLogCtlTop, kLogCtlW / 2, kLogCtlH);
+        };
+        pill(0, SettingsAction::SessionLogsOn, SettingsAction::SessionLogsOff);
+        pill(1, SettingsAction::RecordOn, SettingsAction::RecordOff);
+        add(SettingsAction::SaveNow, logCtlX(2), logCardY(2) + kLogCtlTop, kLogCtlW, kLogCtlH);
+        pill(3, SettingsAction::CrashRecorderOn, SettingsAction::CrashRecorderOff);
+        return;
+    }
     const bool wristLayout = mode_ == ButtonMode::Wrist;
     const bool detached = mode_ == ButtonMode::Detached;
 
@@ -707,6 +751,14 @@ std::string SettingsPanel::labelOf(SettingsAction action, const UiText& text) co
         case SettingsAction::ProfileRow5:
         case SettingsAction::ProfileRow6:
         case SettingsAction::ProfileRow7: return "";
+        case SettingsAction::PageLogs: return text.pageLogs;
+        case SettingsAction::SessionLogsOn:
+        case SettingsAction::RecordOn:
+        case SettingsAction::CrashRecorderOn: return text.on;
+        case SettingsAction::SessionLogsOff:
+        case SettingsAction::RecordOff:
+        case SettingsAction::CrashRecorderOff: return text.off;
+        case SettingsAction::SaveNow: return text.saveNow;
         case SettingsAction::None: break;
     }
     return "";
@@ -749,10 +801,11 @@ SettingsAction SettingsPanel::pointerDown(double x, double y, double now) {
     }
     pressed_ = hover_;
     if (pressed_ == SettingsAction::PageLayout || pressed_ == SettingsAction::PagePlacement ||
-        pressed_ == SettingsAction::PageProfiles) {
+        pressed_ == SettingsAction::PageProfiles || pressed_ == SettingsAction::PageLogs) {
         page_ = pressed_ == SettingsAction::PageLayout      ? SettingsPage::Layout
                 : pressed_ == SettingsAction::PagePlacement ? SettingsPage::Placement
-                                                            : SettingsPage::Profiles;
+                : pressed_ == SettingsAction::PageProfiles  ? SettingsPage::Profiles
+                                                            : SettingsPage::Logs;
         editor_.pointerLeave();
         quitArmed_ = false;
         updateConfirmArmed_ = false;
@@ -859,7 +912,7 @@ void SettingsPanel::placeFooterButton(SettingsAction action, double x, double y,
 }
 
 void SettingsPanel::drawSegmented(const Pen& pen, const UiText& text, std::initializer_list<SettingsAction> actions,
-                                  int selected, bool usable) const {
+                                  int selected, bool usable, double size) const {
     std::vector<const Button*> parts;
     for (const SettingsAction action : actions) {
         const Button* b = findButton(action);
@@ -872,7 +925,7 @@ void SettingsPanel::drawSegmented(const Pen& pen, const UiText& text, std::initi
     for (const Button* b : parts) pill.push_back({labelOf(b->action, text), pressed_ == b->action, hover_ == b->action});
     const double x = parts.front()->x;
     drawSegmentedPill(pen, x, parts.front()->y, parts.back()->x + parts.back()->w - x, parts.front()->h, pill, selected,
-                      usable);
+                      usable, size);
 }
 
 void SettingsPanel::drawButton(const Pen& pen, const UiText& text, SettingsAction action, bool selected,
@@ -1329,14 +1382,20 @@ void SettingsPanel::drawUpdateBar(const Pen& pen, const UiText& text, const Conf
 }
 
 double SettingsPanel::drawPageSwitch(const Pen& pen, const UiText& text, double left) {
-    // Placement | Layout | Profiles
+    // Placement | Layout | Profiles | Logs
     const double y = kHeaderY + (kHeaderH - kButtonH) / 2;
-    const double part = kPageSwitchW / 3;
+    const double part = kPageSwitchW / 4;
     placeFooterButton(SettingsAction::PagePlacement, left, y, part, kButtonH);
     placeFooterButton(SettingsAction::PageLayout, left + part, y, part, kButtonH);
     placeFooterButton(SettingsAction::PageProfiles, left + 2 * part, y, part, kButtonH);
-    const int selected = page_ == SettingsPage::Placement ? 0 : (page_ == SettingsPage::Layout ? 1 : 2);
-    drawSegmented(pen, text, {SettingsAction::PagePlacement, SettingsAction::PageLayout, SettingsAction::PageProfiles},
+    placeFooterButton(SettingsAction::PageLogs, left + 3 * part, y, part, kButtonH);
+    const int selected = page_ == SettingsPage::Placement  ? 0
+                         : page_ == SettingsPage::Layout   ? 1
+                         : page_ == SettingsPage::Profiles ? 2
+                                                           : 3;
+    drawSegmented(pen, text,
+                  {SettingsAction::PagePlacement, SettingsAction::PageLayout, SettingsAction::PageProfiles,
+                   SettingsAction::PageLogs},
                   selected, true);
     return left + kPageSwitchW;
 }
@@ -1466,13 +1525,168 @@ void SettingsPanel::drawProfilesPage(const Pen& pen, const UiText& text, const P
     pen.text(x, kCardY + kCardH - kCardPad, text.profileHint, fitSize(pen, text.profileHint, 16, 11, w, false), kTextMuted);
 }
 
+void SettingsPanel::drawLogsPage(const Pen& pen, const UiText& text, const Config& config,
+                                 const LogsUiState& logs) const {
+    // ---- Left: what the logs are and where they go (no card). Shrinks as a whole until it fits the cards' height ----
+    {
+        const double x = kPad, w = kLogLeftW, top = kCardY + 30, bottom = kCardY + kCardH - 4;
+        struct Folder {
+            const char* dir;
+            const char* what;
+        };
+        const Folder folders[] = {{text.logsSessionsDir, text.logsSessionsWhat},
+                                  {text.logsSavesDir, text.logsSavesWhat},
+                                  {text.logsCrashesDir, text.logsCrashesWhat}};
+        const std::vector<const char*> intro = {text.logsIntro, text.logsSummary, text.logsTimeline};
+        double size = 18;
+        // lines at this size: the title, the intro paragraphs, a gap, "saved in" + the folder, 3 folders, a gap, the end
+        const auto height = [&](double sz) {
+            const double line = sz * 1.4;
+            double lines = 0;
+            for (const char* t : intro) lines += static_cast<double>(wrapText(pen, t, sz, w - 16, false).size());
+            lines += static_cast<double>(wrapText(pen, text.logsWhere, sz, w, false).size()) + 1 + 3;
+            lines += static_cast<double>(wrapText(pen, text.logsFourWays, sz, w, false).size());
+            return 26 * 1.6 + lines * line + 2 * line * 0.6;
+        };
+        while (size > 12 && top + height(size) > bottom) size -= 0.5;
+        const double line = size * 1.4;
+        pen.text(x, top, text.logsTitle, 26, kText, true);
+        double y = top + 26 * 1.6;
+        const auto para = [&](const char* body, double indent, Color c) {
+            for (const std::string& l : wrapText(pen, body, size, w - indent, false)) {
+                pen.text(x + indent, y, l, size, c);
+                y += line;
+            }
+        };
+        para(text.logsIntro, 0, kTextMuted);
+        para(text.logsSummary, 16, kTextMuted);
+        para(text.logsTimeline, 16, kTextMuted);
+        y += line * 0.6;
+        para(text.logsWhere, 0, kTextMuted);
+        pen.text(x, y, text.logsDir, fitSize(pen, text.logsDir, size, size * 0.7, w, false), kText);
+        y += line;
+        const double dirW = std::max({pen.measure(folders[0].dir, size, false), pen.measure(folders[1].dir, size, false),
+                                      pen.measure(folders[2].dir, size, false)}) + 12;
+        for (const Folder& f : folders) {
+            pen.text(x + 16, y, f.dir, size, kText);
+            const double wx = x + 16 + dirW;
+            pen.text(wx, y, f.what, fitSize(pen, f.what, size, size * 0.7, x + w - wx, false), kTextMuted);
+            y += line;
+        }
+        y += line * 0.6;
+        para(text.logsFourWays, 0, kTextMuted);
+    }
+
+    // ---- Right: the four cards. Each status line is (text, colour, bold); paths are cut with "…" rather than wrapped
+    struct Line {
+        std::string text;
+        Color color;
+        bool bold;
+        bool path;
+        bool dot = false;  ///< a filled dot before it (Direct Record's "Recording")
+    };
+    const auto card = [&](int i, const char* name, const char* hint, const std::vector<Line>& status, bool outline) {
+        const double cx = logCardX(i), cy = logCardY(i);
+        drawCard(pen, cx, cy, kLogCardW, kLogCardH, 20, kCard, outline ? kDanger : kCard, outline ? 2 : 0);
+        const double x = cx + kCardPad, w = kLogCardW - 2 * kCardPad;
+        const double nameW = logCtlX(i) - 12 - x;
+        const double nameSize = fitSize(pen, name, 24, 16, nameW, true);
+        pen.text(x, centerBaseline(cy + kLogCtlTop, kLogCtlH, nameSize), name, nameSize, kText, true);
+        // The description, then the status, shrunk together until they fit under the control
+        const double top = cy + kLogCtlTop + kLogCtlH + 10, bottom = cy + kLogCardH - 14;
+        double hs = 17, ss = 18;
+        const auto lines = [&](const char* body, double sz) { return wrapText(pen, body, sz, w, false).size(); };
+        const auto statusLines = [&](double sz) {
+            size_t n = 0;
+            for (const Line& l : status) n += l.path ? 1 : wrapText(pen, l.text, sz, w, l.bold).size();
+            return static_cast<double>(n);
+        };
+        const auto fits = [&] {
+            return top + hs * 0.9 + static_cast<double>(lines(hint, hs)) * hs * 1.35 + 6 +
+                       statusLines(ss) * ss * 1.35 - ss * 0.35 <= bottom;
+        };
+        while ((hs > 12 || ss > 12) && !fits()) {
+            if (ss > hs) ss -= 0.5;
+            else hs -= 0.5;
+        }
+        double y = top + hs * 0.9;
+        for (const std::string& l : wrapText(pen, hint, hs, w, false)) {
+            pen.text(x, y, l, hs, kTextMuted);
+            y += hs * 1.35;
+        }
+        y += 6 - hs * 1.35 + ss * 1.35;
+        for (const Line& l : status) {
+            if (l.path) {
+                const double ps = ss * 0.9;
+                pen.text(x, y, pen.measure(l.text, ps, false) <= w ? l.text : withEllipsis(pen, l.text, ps, w, false), ps,
+                         l.color, false);
+                y += ss * 1.35;
+                continue;
+            }
+            double lx = x;
+            if (l.dot) {
+                pen.color(l.color);
+                cairo_arc(pen.cr, x + ss * 0.3, y - ss * 0.35, ss * 0.3, 0, 2 * M_PI);
+                cairo_fill(pen.cr);
+                lx += ss * 0.85;
+            }
+            for (const std::string& part : wrapText(pen, l.text, ss, x + w - lx, l.bold)) {
+                pen.text(lx, y, part, ss, l.color, l.bold);
+                y += ss * 1.35;
+            }
+        }
+    };
+    const double ctlText = 21;
+
+    // Session Record: the last session (3 lines), or why there's none
+    std::vector<Line> session;
+    if (!config.sessionLogs) {
+        session.push_back({text.sessionRecordOff, kTextMuted, false, false});
+    } else if (logs.lastCard.empty()) {
+        session.push_back({text.noSessionYet, kTextMuted, false, false});
+    } else {
+        for (size_t k = 0; k < logs.lastCard.size() && k < 3; ++k) session.push_back({logs.lastCard[k], kText, k == 0, false});
+    }
+    card(0, text.cardSessionRecord, text.sessionRecordHint, session, false);
+    drawSegmented(pen, text, {SettingsAction::SessionLogsOn, SettingsAction::SessionLogsOff}, config.sessionLogs ? 0 : 1,
+                  true, ctlText);
+
+    // Direct Record: "Recording m:ss" in red after a dot, and the file (the card outlined in red meanwhile)
+    std::vector<Line> record;
+    if (!logs.recordLine.empty()) {
+        record.push_back({logs.recordLine, logs.recording ? kDanger : kText, logs.recording, false, logs.recording});
+    }
+    if (!logs.recordPath.empty()) record.push_back({logs.recordPath, kTextMuted, false, true});
+    card(1, text.cardDirectRecord, text.directRecordHint, record, logs.recording);
+    drawSegmented(pen, text, {SettingsAction::RecordOn, SettingsAction::RecordOff}, logs.recording ? 0 : 1, true,
+                  ctlText);
+
+    // Direct Save: when, how many seconds, and the files
+    std::vector<Line> save;
+    if (!logs.saveLine.empty()) save.push_back({logs.saveLine, kText, false, false});
+    if (!logs.savePath.empty()) save.push_back({logs.savePath, kTextMuted, false, true});
+    card(2, text.cardDirectSave, text.directSaveHint, save, false);
+    drawButton(pen, text, SettingsAction::SaveNow, false, ctlText);
+
+    // Crash Record: a crash log kept at start (amber), and the last power-off
+    std::vector<Line> crash;
+    if (!logs.crashStatus.empty()) crash.push_back({logs.crashStatus, kWarn, true, false});
+    crash.push_back({std::string(text.rowPowerOff) + (logs.powerOff.empty() ? text.powerOffUnknown : logs.powerOff),
+                     kText, false, false});
+    card(3, text.cardCrashRecord, text.crashRecordHint, crash, false);
+    drawSegmented(pen, text, {SettingsAction::CrashRecorderOn, SettingsAction::CrashRecorderOff},
+                  logs.crashRecorderOn ? 0 : 1, true, ctlText);
+}
+
 void SettingsPanel::render(const Config& config, const AutostartStatus& autostart,
-                            const frame_updater::UpdateStatus& update, const ProfilesUiState& profiles) {
+                            const frame_updater::UpdateStatus& update, const ProfilesUiState& profiles,
+                            const LogsUiState& logs) {
     const Pen pen {cr_, &fonts_};
     const UiText& t = uiText(config.language);
     // 固定先・ページが変わったら、カードのボタンを置き直す（下の段と更新の帯はこのあと置き直す）
     const ButtonMode mode = page_ == SettingsPage::Layout                ? ButtonMode::Layout
                             : page_ == SettingsPage::Profiles           ? ButtonMode::Profiles
+                            : page_ == SettingsPage::Logs               ? ButtonMode::Logs
                             : config.attachment == Attachment::Head     ? ButtonMode::Head
                             : config.attachment == Attachment::Detached ? ButtonMode::Detached
                                                                         : ButtonMode::Wrist;
@@ -1509,6 +1723,7 @@ void SettingsPanel::render(const Config& config, const AutostartStatus& autostar
     } else {
         profileDisabled_.clear();  // its buttons are gone with the page (layoutButtons), so nothing to skip
     }
+    if (page_ == SettingsPage::Logs) drawLogsPage(pen, t, config, logs);
     drawFooter(pen, t, config, autostart);
     if (page_ == SettingsPage::Layout) editor_.render(pen, t);  // last: a dragged card is drawn over everything
 

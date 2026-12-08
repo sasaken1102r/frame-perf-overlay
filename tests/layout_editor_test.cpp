@@ -13,6 +13,9 @@
 
 #include <cmath>
 #include <cstdio>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <string>
 #include <utility>
 #include <vector>
@@ -1249,6 +1252,203 @@ void testCompactSwitch() {
     }
 }
 
+// ---- Logs page ----
+
+std::string slurpFile(const std::string& path) {
+    std::ifstream f(path, std::ios::binary);
+    return std::string((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+}
+
+// The Logs switches: saved ones change the config, the caller's ones (Direct Record / Save) never do
+void testLogsSettingsActions() {
+    Config c;
+    CHECK(!c.sessionLogs && !c.crashRecorder);
+    CHECK(applySettingsAction(SettingsAction::SessionLogsOn, c));
+    CHECK(c.sessionLogs && !c.crashRecorder);
+    CHECK(!applySettingsAction(SettingsAction::SessionLogsOn, c));  // already on: nothing changed
+    CHECK(applySettingsAction(SettingsAction::CrashRecorderOn, c));
+    CHECK(c.sessionLogs && c.crashRecorder);  // the two don't touch each other
+    CHECK(!applySettingsAction(SettingsAction::CrashRecorderOn, c));
+    CHECK(applySettingsAction(SettingsAction::SessionLogsOff, c));
+    CHECK(!c.sessionLogs && c.crashRecorder);
+    CHECK(!applySettingsAction(SettingsAction::SessionLogsOff, c));
+    CHECK(applySettingsAction(SettingsAction::CrashRecorderOff, c));
+    CHECK(!c.sessionLogs && !c.crashRecorder);
+    CHECK(!applySettingsAction(SettingsAction::CrashRecorderOff, c));
+
+    // the caller's actions and the page button change nothing in the config
+    c.sessionLogs = true;
+    c.crashRecorder = true;
+    for (const SettingsAction a : {SettingsAction::RecordOn, SettingsAction::RecordOff, SettingsAction::SaveNow,
+                                   SettingsAction::PageLogs}) {
+        Config d = c;
+        CHECK(!applySettingsAction(a, d));
+        CHECK(d.sessionLogs && d.crashRecorder);
+    }
+
+    // Reset: the display settings go back, the log switches stay; a Reset that changes nothing says so
+    Config untouched;
+    CHECK(!applySettingsAction(SettingsAction::Reset, untouched));
+    c.alpha = 0.5;
+    CHECK(applySettingsAction(SettingsAction::Reset, c));
+    CHECK(c.alpha == Config().alpha);
+    CHECK(c.sessionLogs && c.crashRecorder);
+
+    // a config that never used Logs: Reset leaves exactly the bytes a default config saves, with no logs keys
+    for (const Attachment a : {Attachment::Head, Attachment::LeftWrist, Attachment::RightWrist}) {
+        Config old;
+        old.attachment = a;
+        old.alpha = 0.6;
+        CHECK(applySettingsAction(SettingsAction::Reset, old));
+        const std::string dir = std::filesystem::temp_directory_path().string();
+        const std::string mine = dir + "/fpo-led-logs-reset-" + std::to_string(static_cast<int>(a)) + ".json";
+        const std::string fresh = dir + "/fpo-led-logs-default.json";
+        std::string error;
+        CHECK(saveConfig(mine, old, error));
+        CHECK(saveConfig(fresh, Config(), error));
+        CHECK(slurpFile(mine) == slurpFile(fresh));
+        CHECK(slurpFile(mine).find("session_logs") == std::string::npos);
+        CHECK(slurpFile(mine).find("crash_recorder") == std::string::npos);
+        std::remove(mine.c_str());
+        std::remove(fresh.c_str());
+    }
+}
+
+// The 4th page pill (Logs) and the page's buttons: they exist, sit where they're painted, and return their actions
+void testLogsPage() {
+    Config cfg;
+    cfg.language = Language::En;
+    FontSet fonts;
+    fonts.load(cfg.fontPath, cfg.boldFontPath);
+    SettingsPanel panel(fonts);
+    const AutostartStatus service {AutostartStatus::State::Enabled, false, false};
+    panel.syncLayout(cfg.layout);
+    CHECK(panel.page() == SettingsPage::Placement);
+    panel.render(cfg, service, {});
+
+    const auto centre = [&](SettingsAction a, double& x, double& y) {
+        const bool ok = panel.buttonCenter(a, x, y);
+        CHECK(ok);
+        return ok;
+    };
+
+    // tab bar: Placement | Layout | Profiles | Logs, one row, left to right
+    double px = 0, py = 0, lx = 0, ly = 0, fx = 0, fy = 0, gx = 0, gy = 0;
+    CHECK(centre(SettingsAction::PagePlacement, px, py) && centre(SettingsAction::PageLayout, lx, ly) &&
+          centre(SettingsAction::PageProfiles, fx, fy) && centre(SettingsAction::PageLogs, gx, gy));
+    CHECK(px < lx && lx < fx && fx < gx);
+    CHECK(py == ly && ly == fy && fy == gy);
+    // the four pills are equal parts of one switch
+    CHECK(std::fabs((lx - px) - (fx - lx)) < 1e-6 && std::fabs((fx - lx) - (gx - fx)) < 1e-6);
+
+    // the Logs buttons belong to the Logs page only
+    for (const SettingsAction a : {SettingsAction::SessionLogsOn, SettingsAction::SessionLogsOff,
+                                   SettingsAction::RecordOn, SettingsAction::RecordOff, SettingsAction::SaveNow,
+                                   SettingsAction::CrashRecorderOn, SettingsAction::CrashRecorderOff}) {
+        double x, y;
+        CHECK(!panel.buttonCenter(a, x, y));
+    }
+
+    // tapping the pill shows the Logs page
+    CHECK(panel.pointerDown(gx, gy, 1.0) == SettingsAction::None);
+    CHECK(panel.page() == SettingsPage::Logs);
+    panel.pointerUp(gx, gy);
+
+    LogsUiState idle;
+    panel.render(cfg, service, {}, ProfilesUiState(), idle);
+    const std::vector<uint8_t> idlePixels = panel.toRgba();
+    CHECK(idlePixels.size() == static_cast<size_t>(panel.width()) * static_cast<size_t>(panel.height()) * 4);
+
+    // the pills stay put and the page's buttons are there
+    double nx = 0, ny = 0;
+    CHECK(centre(SettingsAction::PageLogs, nx, ny) && nx == gx && ny == gy);
+    struct Pair {
+        SettingsAction on, off;
+    };
+    const Pair pairs[] = {{SettingsAction::SessionLogsOn, SettingsAction::SessionLogsOff},
+                          {SettingsAction::RecordOn, SettingsAction::RecordOff},
+                          {SettingsAction::CrashRecorderOn, SettingsAction::CrashRecorderOff}};
+    double now = 10.0;
+    for (const Pair& p : pairs) {
+        double ox = 0, oy = 0, ex = 0, ey = 0;
+        CHECK(centre(p.on, ox, oy) && centre(p.off, ex, ey));
+        CHECK(ox < ex && oy == ey);  // On | Off, one pill
+        CHECK(panel.pointerDown(ox, oy, now += 1.0) == p.on);
+        panel.pointerUp(ox, oy);
+        CHECK(panel.pointerDown(ex, ey, now += 1.0) == p.off);
+        panel.pointerUp(ex, ey);
+        CHECK(panel.page() == SettingsPage::Logs);  // a switch doesn't leave the page
+    }
+    double sx = 0, sy = 0;
+    CHECK(centre(SettingsAction::SaveNow, sx, sy));
+    CHECK(panel.pointerDown(sx, sy, now += 1.0) == SettingsAction::SaveNow);
+    panel.pointerUp(sx, sy);
+    // the four cards are a 2x2 grid: Session Record top left, Direct Record top right, Direct Save bottom left,
+    // Crash Record bottom right (the controls sit top right in each card)
+    double ax = 0, ay = 0, bx = 0, by = 0, cx = 0, cy = 0, dx = 0, dy = 0;
+    CHECK(centre(SettingsAction::SessionLogsOn, ax, ay) && centre(SettingsAction::RecordOn, bx, by) &&
+          centre(SettingsAction::SaveNow, cx, cy) && centre(SettingsAction::CrashRecorderOn, dx, dy));
+    CHECK(ay == by && cy == dy && ay < cy);
+    CHECK(ax < bx);
+    CHECK(centre(SettingsAction::Quit, nx, ny));  // the footer is still there
+
+    // the page draws every state without trouble, and the state shows
+    LogsUiState busy;
+    busy.recording = true;
+    busy.recordLine = "Recording 3:12";
+    busy.recordPath = "saves/2026-10-17_130518_VRChat_record.csv";
+    busy.saveLine = "Saved 13:05:09 (600 s)";
+    busy.savePath = "saves/2026-10-17_130509_VRChat_save";
+    busy.crashRecorderOn = true;
+    busy.crashStatus = "Crash log kept (12:55)";
+    busy.powerOff = "Normal restart";
+    busy.lastCard = {"Last: VRChat \xC2\xB7 1 h 05 min", "fps avg 71.8 \xC2\xB7 12 dropped \xC2\xB7 9.4 W",
+                     "Battery 82% to 61% \xC2\xB7 peak CPU 71 \xC2\xB0" "C"};
+    busy.revision = 7;
+    Config on = cfg;
+    on.sessionLogs = true;
+    on.crashRecorder = true;
+    panel.render(on, service, {}, ProfilesUiState(), busy);
+    CHECK(panel.toRgba() != idlePixels);
+    // an error on Save is shown in the same line
+    LogsUiState failed;
+    failed.saveLine = "Direct Save failed: can't write /x";
+    panel.render(cfg, service, {}, ProfilesUiState(), failed);
+    CHECK(panel.toRgba() != idlePixels);
+    // the Japanese page draws too, with its buttons where they were
+    Config ja = cfg;
+    ja.language = Language::Ja;
+    panel.render(ja, service, {}, ProfilesUiState(), busy);
+    CHECK(!panel.toRgba().empty());
+    CHECK(centre(SettingsAction::SaveNow, sx, sy));
+    CHECK(panel.pointerDown(sx, sy, now += 1.0) == SettingsAction::SaveNow);
+    panel.pointerUp(sx, sy);
+
+    // leaving the page takes the Logs buttons with it; the pill comes back from the other pages
+    panel.render(cfg, service, {}, ProfilesUiState(), idle);
+    CHECK(centre(SettingsAction::PagePlacement, px, py));
+    CHECK(panel.pointerDown(px, py, now += 1.0) == SettingsAction::None);
+    CHECK(panel.page() == SettingsPage::Placement);
+    panel.pointerUp(px, py);
+    panel.render(cfg, service, {}, ProfilesUiState(), idle);
+    for (const SettingsAction a : {SettingsAction::SessionLogsOn, SettingsAction::RecordOn, SettingsAction::SaveNow,
+                                   SettingsAction::CrashRecorderOff}) {
+        double x, y;
+        CHECK(!panel.buttonCenter(a, x, y));
+    }
+    CHECK(centre(SettingsAction::PageLogs, gx, gy));
+    CHECK(panel.pointerDown(gx, gy, now += 1.0) == SettingsAction::None);
+    CHECK(panel.page() == SettingsPage::Logs);
+    panel.pointerUp(gx, gy);
+    // and from the Layout page too
+    panel.showPage(SettingsPage::Layout);
+    panel.render(cfg, service, {}, ProfilesUiState(), idle);
+    CHECK(centre(SettingsAction::PageLogs, gx, gy));
+    CHECK(panel.pointerDown(gx, gy, now += 1.0) == SettingsAction::None);
+    CHECK(panel.page() == SettingsPage::Logs);
+    panel.pointerUp(gx, gy);
+}
+
 }  // namespace
 
 int main() {
@@ -1277,6 +1477,8 @@ int main() {
     testProfilesPanel();
     testProfilesReviewFixes();
     testPills();
+    testLogsSettingsActions();
+    testLogsPage();
     testChipLabelSizes();
     if (failures == 0) std::printf("layout-editor-test: all passed\n");
     return failures == 0 ? 0 : 1;

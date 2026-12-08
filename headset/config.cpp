@@ -230,10 +230,12 @@ bool loadConfig(const std::string& path, Config& out, std::vector<std::string>& 
                     {"visible", "update_check", "language", "attachment", "position", "rotation", "left_wrist",
                      "right_wrist", "wrist_fade", "wrist_fade_end_deg", "clock_format", "width_m", "alpha",
                      "update_interval_ms", "graph_seconds", "font", "font_bold", "thresholds", "layout",
-                     "active_profile", "detached_pose", "detached_curve_deg"},
+                     "active_profile", "detached_pose", "detached_curve_deg", "session_logs", "crash_recorder"},
                     "", warnings);
     readBool(root, "visible", config.visible, warnings);
     readBool(root, "update_check", config.updateCheck, warnings);
+    readBool(root, "session_logs", config.sessionLogs, warnings);
+    readBool(root, "crash_recorder", config.crashRecorder, warnings);
     readString(root, "active_profile", config.activeProfile, warnings);
     std::string language = languageCode(config.language);
     readString(root, "language", language, warnings);
@@ -396,6 +398,9 @@ bool saveConfig(const std::string& path, const Config& config, std::string& erro
         std::fprintf(file, "],\n");
     }
     if (config.detachedCurveDeg != 0) std::fprintf(file, "  \"detached_curve_deg\": %d,\n", config.detachedCurveDeg);
+    // Logs: written only when on, so a file from before them saves exactly as it was
+    if (config.sessionLogs) std::fprintf(file, "  \"session_logs\": true,\n");
+    if (config.crashRecorder) std::fprintf(file, "  \"crash_recorder\": true,\n");
     std::fprintf(file, "  \"active_profile\": %s,\n  \"layout\": %s\n}\n", jsonString(config.activeProfile).c_str(),
                  frame_perf_overlay::layoutToJson(config.layout, 2).c_str());
     // The data must be on disk before the rename makes it the config (a power cut right after could leave an

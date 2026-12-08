@@ -59,6 +59,20 @@ bool makeDirectories(const std::string& dir) {
     return true;
 }
 
+bool syncParentDir(const std::string& path) {
+#ifdef _WIN32
+    (void)path;
+    return true;
+#else
+    const std::string dir = parentDir(path);
+    const int dirFd = ::open(dir.empty() ? "." : dir.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+    if (dirFd < 0) return false;
+    const bool ok = ::fsync(dirFd) == 0;
+    ::close(dirFd);
+    return ok;
+#endif
+}
+
 bool atomicWriteFile(const std::string& path, const std::string& content, std::string& error) {
     if (!makeDirectories(parentDir(path))) {
         error = "can't create the folder of " + path;

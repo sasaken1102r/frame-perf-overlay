@@ -17,6 +17,7 @@
 #include "scheduler.h"
 #include "sensor_bridge.h"
 #include "sensors.h"
+#include "session_service.h"  // Logs
 #include "settings_panel.h"
 #include "theme.h"
 #include "update_check.h"  // vendor/frame-updater/cpp
@@ -87,11 +88,12 @@ struct Options {
     bool timingSecondsGiven = false;
     bool secondsGiven = false;
     bool fakeThrottle = false;
+    bool fakeEndCard = false;            ///< --dump-png: draw an end-of-session card and General's Logs rows
     bool previewQuit = false;            ///< --dump-settings-png: draw the "press again to quit" state
     bool forceSettingsVisible = false;   ///< diagnostics: run as if the dashboard tab were visible
     std::string previewAutostart;        ///< --dump-settings-png: draw autostart in this state
     std::string previewUpdate;           ///< --dump-settings-png: draw the update check in this state
-    std::string previewPage;             ///< --dump-settings-png: placement (default), layout or profiles
+    std::string previewPage;             ///< --dump-settings-png: placement (default), layout, profiles or logs
     int previewSelectColumn = -1;        ///< --dump-settings-png --preview-page layout: tap this card first
     int previewSelectIndex = -1;
     bool fakeFrames = false;
@@ -207,6 +209,8 @@ void printUsage() {
         "      --fake-fps N     fake the app's fps around N, to see what a drop looks like\n"
         "      --fake-wifi D    fake the dongle link (D = signal in dBm, none = not connected, home:D = home Wi-Fi)\n"
         "      --fake-throttle  fake SteamVR throttling the app to half rate (36 fps at 72 Hz, 50%% reprojection)\n"
+        "      --fake-end-card  draw an end-of-session card over the panel, and a full General card's power-off and\n"
+        "                       crash rows\n"
         "  --dump-settings-png PATH  without OpenVR, render the dashboard tab to a PNG and exit\n"
         "      --thumbnail-png PATH  also write the dashboard thumbnail (same image as the launcher icon)\n"
         "      --thumbnail-size N    side of that thumbnail (default 256)\n"
@@ -214,7 +218,7 @@ void printUsage() {
         "      --preview-autostart S  draw autostart in this state (enabled / disabled / notinstalled / busy / failed)\n"
         "      --preview-update S     draw the update check in this state (uptodate / checking / available / manual /\n"
         "                             confirm / installing / installed / checkfailed / installfailed; default uptodate)\n"
-        "      --preview-page P       placement (default), layout or profiles\n"
+        "      --preview-page P       placement (default), layout, profiles or logs\n"
         "      --preview-select C,I   with --preview-page layout: select the card at column C, index I (from 0)\n"
         "  --language ja|en     for the PNGs: draw in this language instead of the config's\n"
         "  --config PATH        config file (default ~/.config/frame-perf-overlay/config.json)\n"
@@ -300,6 +304,8 @@ bool parseOptions(int argc, char** argv, Options& options) {
             options.previewQuit = true;
         } else if (arg == "--fake-throttle") {
             options.fakeThrottle = true;
+        } else if (arg == "--fake-end-card") {
+            options.fakeEndCard = true;
         } else if (arg == "--fake-wifi" && hasNext) {
             options.fakeWifi = argv[++i];
         } else if (arg == "--layout" && hasNext) {
@@ -629,6 +635,10 @@ int runDumpPng(const Options& options) {
     scheduler.setDemand(offlineDemand());
 
     scheduler.runDue(nowSeconds());  // CPU usage baseline
+    if (options.fakeEndCard) {
+        renderer.setOverlay({"VRChat · 1 h 05 min", "fps avg 71.8 · 12 dropped", "Power avg 9.4 W · peak 12.1 W",
+                             "Battery 82% to 61% (-21 points)", "Peak CPU 71 °C · GPU 68 °C · battery 39 °C"});
+    }
     const double interval = updateIntervalSec(config);
     const double start = nowSeconds();
     const bool fake = options.fakeFrames || options.fakeWarnings || options.fakeFps > 0 || options.fakeThrottle;
@@ -645,6 +655,10 @@ int runDumpPng(const Options& options) {
         }
         if (options.fakeWarnings) storeFakeWarnings(store, t);
         if (!options.fakeWifi.empty()) storeFakeWifi(store, options.fakeWifi, t);
+        if (options.fakeEndCard) {  // a full General card's Logs rows
+            store.setText(frame_perf_overlay::metric::kLastPowerOff, "Normal restart", t);
+            store.setText(frame_perf_overlay::metric::kCrashLogNote, "Crash log kept (12:55)", t);
+        }
         const double r0 = nowSeconds();
         renderer.render(widgetContext(config, store, t, bridge));
         renderMs = (nowSeconds() - r0) * 1e3;
@@ -715,7 +729,22 @@ int runDumpSettingsPng(const Options& options) {
         profilesView.status = profileStatusText(config.language, "saved-to", "Racing", "");
         panel.selectProfile("profile-2");
     }
-    panel.render(config, autostartView, updateView, profilesView);
+    LogsUiState logs;  // --preview-page logs shows made-up states
+    if (options.previewPage == "logs") {
+        panel.showPage(SettingsPage::Logs);
+        logs.recording = true;
+        logs.recordLine = "Recording 3:12";
+        logs.recordPath = "saves/2026-10-17_130509_VRChat_record.csv";
+        logs.saveLine = "Saved 13:05:09 (600 s)";
+        logs.savePath = "saves/2026-10-17_130509_VRChat_save";
+        logs.crashRecorderOn = true;
+        config.sessionLogs = true;  // the last session, not "Session Record is off" (only this preview's copy)
+        logs.crashStatus = "Crash log kept (12:55)";
+        logs.powerOff = "Normal restart";
+        logs.lastCard = {"Last: VRChat · 1 h 05 min", "fps avg 71.8 · 12 dropped · 9.4 W",
+                         "Battery 82% to 61% · peak CPU 71 °C"};
+    }
+    panel.render(config, autostartView, updateView, profilesView, logs);
     if (options.previewPage == "layout" && options.previewSelectColumn >= 0) {
         // Tap a card so the palette shows its settings (the first render synced the editor's cards)
         for (const LayoutEditor::CardBox& card : panel.editor().cards()) {
@@ -723,7 +752,7 @@ int runDumpSettingsPng(const Options& options) {
             const double x = card.rect.x + card.rect.w / 2, y = card.rect.y + card.rect.h / 2;
             panel.pointerDown(x, y, 0.0);
             panel.pointerUp(x, y);
-            panel.render(config, autostartView, updateView, profilesView);
+            panel.render(config, autostartView, updateView, profilesView, logs);
         }
     }
     if (!panel.writePng(options.pngPath)) {
@@ -1175,6 +1204,15 @@ int runOverlay(const Options& options) {
         std::fprintf(stderr, "[profiles] %s\n", profileStatus.c_str());
         return ok;
     };
+    // Logs: Session Record, Direct Record / Save, Crash Record (its kit sources are pinned), the last power-off reason.
+    // Session Record and Crash Record follow the config; Direct Record is off at every start
+    SessionService sessions(paths::stateDir());
+    sessions.setUpdateInterval(updateIntervalSec(config));  // how old a per-update value may be in a log
+    sessions.start(config.crashRecorder, store, nowSeconds());
+    scheduler.setPinnedSources(sessions.pinnedSources());
+    bool crashRecorderApplied = config.crashRecorder;
+    sessions.setSessionLogs(config.sessionLogs);
+    bool sessionLogsApplied = config.sessionLogs;
     std::fprintf(stderr, "[layout] version %u, %zu widget(s) in %zu column(s), panel %dx%d\n", config.layout.version,
                  frame_perf_overlay::enabledWidgets(config.layout).size(), config.layout.columns.size(),
                  renderer.geometry().textureWidth, renderer.geometry().textureHeight);
@@ -1205,8 +1243,13 @@ int runOverlay(const Options& options) {
             }
         }
     }
-    if (gStopRequested) return 0;
+    if (gStopRequested) {
+        sessions.shutdown();  // a clean exit: Crash Record's marker goes
+        return 0;
+    }
     std::fprintf(stderr, "[VR] Connected to SteamVR\n");
+    // Session Record: starting mid-game opens that game's session at once
+    if (config.sessionLogs) bridge.refreshSceneApp(nowSeconds());
     vr.applyConfig(config);
     if (vr.hasSettings()) {
         std::vector<uint8_t> thumbnail;
@@ -1228,6 +1271,26 @@ int runOverlay(const Options& options) {
     unsigned loopCount = 0;  // --verbose: loop iterations since the last log line
     int scrollEventsLogged = 0;  // scroll events logged since the dashboard opened
     VrEvents events;  // the event arrays are reused across loops
+    uint64_t logsUiRevision = ~0ull;  // LogsUiState::revision last drawn
+    bool panelWasShown = false;       // Session Record on: whether the last pass saw the panel shown (redraw gate)
+    /**
+     * Session Record and Crash Record follow the config at once: the logger (on turning Session Record on, one
+     * scene-app read so the running game opens its session), the recorder and its pinned sources. Called right where
+     * the config changes (the dashboard switch, a reload), so a Save, Record or exit later in the same pass already
+     * sees the new mode. The demand reads config.sessionLogs directly.
+     */
+    const auto applyLogSettings = [&](double now) {
+        if (config.sessionLogs != sessionLogsApplied) {
+            sessionLogsApplied = config.sessionLogs;
+            sessions.setSessionLogs(config.sessionLogs);
+            if (config.sessionLogs) bridge.refreshSceneApp(now);
+        }
+        if (config.crashRecorder != crashRecorderApplied) {
+            crashRecorderApplied = config.crashRecorder;
+            sessions.setCrashRecorder(config.crashRecorder);
+            scheduler.setPinnedSources(sessions.pinnedSources());
+        }
+    };
     // Room: the laser holding the panel. If SteamVR quits (or SIGTERM) mid-grab, the pose isn't saved and the panel
     // comes back at its last saved spot
     DetachedGrab grab;
@@ -1262,8 +1325,10 @@ int runOverlay(const Options& options) {
         if (metricsTick) {
             nextMetricsTick = loopStart + kMetricsTickSec;
             if (watcher.reloadIfChanged(config)) {
+                applyLogSettings(loopStart);  // a hand edit of session_logs / crash_recorder
                 vr.applyConfig(config);
                 scheduler.setUpdateInterval(updateIntervalSec(config));
+                sessions.setUpdateInterval(updateIntervalSec(config));
                 nextPanel = std::min(nextPanel, loopStart);  // a new interval (or anything else) shows at once
                 loadFonts(fonts, config);
                 renderer.invalidateStatic();  // the fonts may have changed
@@ -1294,8 +1359,13 @@ int runOverlay(const Options& options) {
         // SteamVR itself quitting (VREvent_Quit) exits with 0. Close on the dashboard icon (VREvent_OverlayClosed)
         // is the user quitting, like Quit on the tab: exit code 3, so systemd doesn't restart us
         if (events.quit) break;
-        // General's App row at once, but only while it's wanted (General on the panel, someone looking)
-        if (events.sceneAppChanged) scheduler.requestRead(frame_perf_overlay::SourceId::SceneApp);
+        // Session Record on: the session follows the game whoever looks, so a game change starts or switches its
+        // session at once. Off: General's App row at once, but only while it's wanted (General on the panel, someone
+        // looking)
+        if (events.sceneAppChanged) {
+            if (config.sessionLogs) bridge.refreshSceneApp(loopStart);
+            else scheduler.requestRead(frame_perf_overlay::SourceId::SceneApp);
+        }
         // The keyboard opened by Rename on the Profiles page
         if (events.keyboardDone && !pendingRename.empty()) {
             std::string error;
@@ -1359,8 +1429,16 @@ int runOverlay(const Options& options) {
                         handleProfileAction(action, settings.selectedProfileId());
                         refreshProfilesUi();
                         nextPanel = std::min(nextPanel, nowSeconds());  // a new layout shows on the panel now
+                    } else if (action == SettingsAction::RecordOn || action == SettingsAction::RecordOff) {
+                        // The game in front names the file: read it now (a compact General doesn't keep it read)
+                        if (action == SettingsAction::RecordOn) bridge.refreshSceneApp(nowSeconds());
+                        sessions.setRecord(action == SettingsAction::RecordOn, bridge.session(), nowSeconds());
+                    } else if (action == SettingsAction::SaveNow) {
+                        bridge.refreshSceneApp(nowSeconds());  // as for Record: the game in front names the file
+                        sessions.save(bridge.session(), nowSeconds());
                     } else {
                         settingChanged |= handleSettingsAction(action, config, watcher, vr, settings.angleStepDeg());
+                        applyLogSettings(nowSeconds());  // Session / Crash Record On / Off: before any Save or exit
                     }
                     settingsDirty = true;
                     break;
@@ -1439,6 +1517,11 @@ int runOverlay(const Options& options) {
             vr.setPanelInteractive(interactive);
             // The Profiles page ("unsaved changes" after any edit)
             settingsDirty |= refreshProfilesUi();
+            // The Logs page (Direct Record's clock, a saved session's card, ...)
+            if (sessions.ui().revision != logsUiRevision) {
+                logsUiRevision = sessions.ui().revision;
+                settingsDirty = true;
+            }
 
             // "Someone looking": recomputes the reference counts whenever a signal changes
             const int level = vr.hmdActivityLevel();
@@ -1447,10 +1530,12 @@ int runOverlay(const Options& options) {
                 activityLevel = level;
             }
             // Shown = what the overlay really shows: off when hidden, and also while the wrist fade or lost tracking
-            // hides it (placement keeps running, so it shows again by itself)
+            // hides it (placement keeps running, so it shows again by itself). Session Record on: the panel switch
+            // instead, so the reads go on with the wrist down and a game's log stays whole (redraws still follow
+            // what's really shown, below)
             const bool panelShown = vr.panelShown();
             frame_perf_overlay::DemandInputs demand;
-            demand.hudShown = panelShown;
+            demand.hudShown = config.sessionLogs ? config.visible : panelShown;
             demand.hmdInUse = hmdInUse(level);
             // Redraws start again (shown again, or the headset back from standby): fresh pixels now, not at the old
             // deadline
@@ -1459,6 +1544,7 @@ int runOverlay(const Options& options) {
                 nextPanel = std::min(nextPanel, loopStart);
             }
             demand.editorOpen = settingsVisible;
+            demand.record = sessions.recording();  // Direct Record reads with the panel hidden too
             if (someoneLooking(demand) != someoneLooking(scheduler.demand())) {
                 std::fprintf(stderr, "[demand] %s\n", someoneLooking(demand)
                                                           ? "Someone is looking: reading sources"
@@ -1487,7 +1573,7 @@ int runOverlay(const Options& options) {
         // drag made on the old version
         if (settingsVisible) settingsDirty |= settings.syncLayout(config.layout);
         if (settingsVisible && (settingsDirty || !settingsWasVisible)) {
-            settings.render(config, autostart.status(), updater.status(), profilesUi);
+            settings.render(config, autostart.status(), updater.status(), profilesUi, sessions.ui());
             vr.submitSettings(settings.toRgba().data());
             settingsDirty = false;
         }
@@ -1497,15 +1583,29 @@ int runOverlay(const Options& options) {
         const double c0 = cpuSeconds();
         scheduler.runDue(nowSeconds());
         const double c1 = cpuSeconds();
+        // Logs, once a second: the session's row (only while someone looks), Direct Record, Crash Record's ring,
+        // ended sessions' files. A session whose app has been gone a minute ends first
+        bridge.expireSession(nowSeconds());
+        sessions.tick(nowSeconds(), someoneLooking(scheduler.demand()), bridge.session(), store);
 
         // ---- Panel redraw (2 Hz at most). Only while it's shown and the headset is in use: nobody sees it
         // otherwise. The texture is converted and uploaded only when a pixel changed ----
         double now = nowSeconds();
         const double panelInterval = updateIntervalSec(config);
+        // Session Record off: the demand's "shown" is what's really shown. On, it's the panel switch, so redraws
+        // follow the real visibility here (no redraws while the wrist fade hides the panel), and a panel shown again
+        // gets fresh pixels now, not at the old deadline
+        bool drawShown = scheduler.demand().hudShown;
+        if (config.sessionLogs) {
+            drawShown = vr.panelShown();
+            if (drawShown && !panelWasShown) nextPanel = std::min(nextPanel, now);
+        }
+        panelWasShown = drawShown;
         if (now >= nextPanel) {
-            if (scheduler.demand().hudShown && scheduler.demand().hmdInUse) {
+            if (drawShown && scheduler.demand().hmdInUse) {
                 const double c2 = cpuSeconds();
                 const double w2 = nowSeconds();
+                renderer.setOverlay(sessions.hudCard(now));  // the end-of-session card, 10 s
                 const bool changed = renderer.render(widgetContext(config, store, now, bridge));
                 const double c3 = cpuSeconds();
                 const double w3 = nowSeconds();
@@ -1538,7 +1638,7 @@ int runOverlay(const Options& options) {
         if (gDumpRequested) {
             gDumpRequested = 0;
             writeDebugDump(scheduler, store, activityLevel, settingsVisible, nowSeconds(),
-                           renderStats.text(renderer.geometry()));
+                           renderStats.text(renderer.geometry()) + bridge.sessionText() + sessions.debugText());
         }
 
         // ---- Sleep until the earliest deadline ----
@@ -1557,6 +1657,7 @@ int runOverlay(const Options& options) {
     }
 
     // Same cleanup for SIGTERM / SIGINT, SteamVR quitting, vrserver vanishing, and Quit
+    sessions.shutdown();  // the open session's files, Direct Record closed, Crash Record's marker removed
     vr.shutdown();
     std::fprintf(stderr, "[VR] Shut down\n");
     if (lockFd >= 0) ::close(lockFd);

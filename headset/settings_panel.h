@@ -4,6 +4,7 @@
 #include "autostart.h"
 #include "config.h"
 #include "layout_editor.h"  // the Layout page
+#include "logs_ui.h"        // the Logs page
 #include "profiles_ui.h"    // the Profiles page
 #include "update_check.h"  // vendor/frame-updater/cpp（CMake の include dir で見つかる）
 
@@ -96,10 +97,19 @@ enum class SettingsAction {
     BringInFront,     ///< 1 m in front of the HMD (the caller does it: it needs the HMD pose)
     CurveDown,        ///< 10° less arc (config.detachedCurveDeg, 0..90, saved)
     CurveUp,          ///< 10° more arc
+    // The Logs page
+    PageLogs,          ///< show the Logs page (handled inside the panel)
+    SessionLogsOn,     ///< Session Record: config.sessionLogs (saved)
+    SessionLogsOff,
+    RecordOn,          ///< Direct Record (the caller's; never saved: off at every start)
+    RecordOff,
+    SaveNow,           ///< Direct Save: the last 10 minutes (the caller's)
+    CrashRecorderOn,   ///< Crash Record: config.crashRecorder (saved)
+    CrashRecorderOff,
 };
 
 /** Which page the dashboard tab shows. */
-enum class SettingsPage { Layout, Placement, Profiles };
+enum class SettingsPage { Layout, Placement, Profiles, Logs };
 
 /**
  * 操作を設定に反映する（Quit と None は何もしない）。位置と向きのボタンは、今の固定先（頭・左手・右手）の値を動かす。
@@ -133,9 +143,11 @@ public:
      * @param config 今の設定（言語もここから）
      * @param autostart 自動起動の今の状態
      * @param update 新しい版の確認・インストールの今の状態
+     * @param profiles the Profiles page's state
+     * @param logs the Logs page's state
      */
     void render(const Config& config, const AutostartStatus& autostart, const frame_updater::UpdateStatus& update,
-                const ProfilesUiState& profiles = ProfilesUiState());
+                const ProfilesUiState& profiles = ProfilesUiState(), const LogsUiState& logs = LogsUiState());
 
     /**
      * Hands the editor the current layout. Call before each batch of pointer events, so a press works on the
@@ -275,7 +287,7 @@ private:
     std::vector<uint8_t> rgba_;
     std::vector<Button> buttons_;
     /** Which set of card buttons is laid out (was wristLayout_, a bool). */
-    enum class ButtonMode { Layout, Head, Wrist, Detached, Profiles };
+    enum class ButtonMode { Layout, Head, Wrist, Detached, Profiles, Logs };
 
     ButtonMode mode_ = ButtonMode::Head;  ///< 今のボタンの配置（固定先・ページが変わったら render() で置き直す）
     SettingsPage page_ = SettingsPage::Placement;  ///< The tab opens on Placement, the first page
@@ -343,9 +355,10 @@ private:
      * @param actions 左から順の操作（ボタンとして置いてあること）
      * @param selected 選択中の番号（0 から。-1 = どれでもない）
      * @param usable 押せるか（押せないときは枠なし・薄い文字）
+     * @param size the labels' size (the Logs page's smaller pills)
      */
     void drawSegmented(const Pen& pen, const UiText& text, std::initializer_list<SettingsAction> actions, int selected,
-                       bool usable) const;
+                       bool usable, double size = 24) const;
 
     /**
      * 1 つのボタン（位置・微調整・− / ＋・既定に戻す）を描く。
@@ -371,10 +384,16 @@ private:
     double drawHeader(const Pen& pen, const UiText& text, const Config& config) const;
 
     /**
-     * The page switch (Layout | Placement) next to the title. Places its buttons, so not const.
+     * The page switch (Placement | Layout | Profiles | Logs) next to the title. Places its buttons, so not const.
      * @return its right edge
      */
     double drawPageSwitch(const Pen& pen, const UiText& text, double left);
+
+    /**
+     * The Logs page: what the logs are and where they go (left, no card), then a 2×2 grid of cards, one per way to
+     * log: Session Record, Direct Record, Direct Save, Crash Record.
+     */
+    void drawLogsPage(const Pen& pen, const UiText& text, const Config& config, const LogsUiState& logs) const;
 
     /** The Profiles page: the list (left) and the selected profile's actions (right). Places its buttons. */
     void drawProfilesPage(const Pen& pen, const UiText& text, const ProfilesUiState& profiles);

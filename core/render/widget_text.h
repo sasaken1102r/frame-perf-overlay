@@ -102,6 +102,8 @@ struct WidgetText {
     const char* noApp;      ///< no scene app (SteamVR Home)
     const char* hudCost;
     const char* hideRulesError;  ///< CPU / RAM items with Hide system: hide_rules.json didn't load
+    const char* powerOff;        ///< General (full card): the last power-off reason
+    const char* crashLog;        ///< General (full card): a crash log was kept at start
 };
 
 /**

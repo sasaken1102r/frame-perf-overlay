@@ -71,6 +71,12 @@ public:
     void markAllDirty() { allDirty_ = true; }
 
     /**
+     * A card over the top of the panel (the end-of-session card), first line bold. Empty = none. The panel is
+     * repainted whenever it appears, changes or goes away. A panel too short for every line shows the first ones.
+     */
+    void setOverlay(const std::vector<std::string>& lines);
+
+    /**
      * Draws the widgets whose inputs changed since they were last drawn (widgetSignature); the others keep
      * their pixels. A graph only moves when its metric gets a new sample. A new language rebuilds the static
      * layer (the titles).
@@ -115,10 +121,12 @@ private:
     uint64_t staticBuilds_ = 0;
     std::vector<uint8_t> rgba_;
     WidgetLanguage staticLanguage_ = WidgetLanguage::En;  ///< the titles' language in the static layer
+    std::vector<std::string> overlay_;  ///< setOverlay
 
     void ensureSurfaces();
     void buildStatic();
     void applyGeometry(const GridGeometry& next);
+    void drawOverlay();
 };
 
 }  // namespace frame_perf_overlay

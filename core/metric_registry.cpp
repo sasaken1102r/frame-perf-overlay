@@ -27,6 +27,7 @@ constexpr uint32_t kSelfMs = 2000;
 constexpr uint32_t kSceneAppMs = 5000;  // a safety net: the scene-app event updates it at once
 constexpr uint32_t kProcessMs = 2000;   // one /proc scan costs 5-8 ms on the Frame
 constexpr uint32_t kNetMs = 2000;
+constexpr uint32_t kSessionLogMs = 60000;  // never read by the scheduler: set once at start (validateRegistry wants one)
 
 const std::vector<MetricDef> kRegistry = {
     // Frame
@@ -194,16 +195,69 @@ const std::vector<MetricDef> kRegistry = {
     {metric::kSceneAppKey, "general.app_key", "", W::General, S::SceneApp, kSceneAppMs, T::ShortString},
     {metric::kSceneAppName, "general.app_name", "", W::General, S::SceneApp, kSceneAppMs, T::ShortString},
     {metric::kScenePid, "general.scene_pid", "", W::General, S::SceneApp, kSceneAppMs, T::I32},
+    {metric::kSessionId, "general.session_id", "", W::General, S::SceneApp, kSceneAppMs, T::I32},
+    {metric::kSessionStartUnix, "general.session_start_unix", "s", W::General, S::SceneApp, kSceneAppMs, T::I32},
     {metric::kUptimeS, "general.uptime_s", "s", W::General, S::Uptime, kUptimeMs, T::I32},
     {metric::kSelfCpuPct, "general.self_cpu_pct", "%", W::General, S::SelfCost, kSelfMs, T::F32},
     {metric::kSelfRssMib, "general.self_rss_mib", "MiB", W::General, S::SelfCost, kSelfMs, T::F32},
     {metric::kSelfPowerW, "general.self_power_est_w", "W", W::General, S::SelfCost, kSelfMs, T::F32},
+    {metric::kLastPowerOff, "general.last_power_off", "", W::General, S::SessionLog, kSessionLogMs, T::ShortString},
+    {metric::kCrashLogNote, "general.crash_log_note", "", W::General, S::SessionLog, kSessionLogMs, T::ShortString},
+};
+
+using K = LogKind;
+
+// What a session log keeps. Gauges get a histogram (bins span the plausible range; the ends catch the rest).
+// Per-read counts are summed, flags count their rises
+const std::vector<LogColumn> kLogColumns = {
+    {metric::kFrameAppFps, K::Gauge, 0, 150, 150, true},
+    {metric::kFrameDisplayHz, K::Gauge, 0, 150, 150, false},
+    {metric::kFrameGpuMs, K::Gauge, 0, 50, 200, true},
+    {metric::kFrameCpuMs, K::Gauge, 0, 50, 200, true},
+    {metric::kFrameGpuMaxMs, K::Gauge, 0, 100, 200, false},
+    {metric::kFrameCpuMaxMs, K::Gauge, 0, 100, 200, false},
+    {metric::kFrameReprojectedPct, K::Gauge, 0, 100, 100, false},
+    {metric::kFrameDropped, K::Count, 0, 0, 0, false},
+    {metric::kFrameThrottled, K::Flag, 0, 0, 0, false},
+    {metric::kCpuUsagePct, K::Gauge, 0, 100, 100, false},
+    {metric::kCpuMaxCorePct, K::Gauge, 0, 100, 100, false},
+    {metric::kCpuFastestClockMhz, K::Gauge, 0, 4000, 200, false},
+    {metric::kGpuBusyPct, K::Gauge, 0, 100, 100, false},
+    {metric::kGpuClockMhz, K::Gauge, 0, 1500, 150, false},
+    {metric::kRamUsedGib, K::Gauge, 0, 16, 160, false},
+    {metric::kPowerVphW, K::Gauge, 0, 30, 300, false},
+    {metric::kPowerRailsW, K::Gauge, 0, 30, 300, false},
+    {metric::kBatteryPct, K::Gauge, 0, 100, 100, false},
+    {metric::kBatteryVoltageV, K::Gauge, 6, 9, 150, false},  // the 2-cell pack: 7.4-8.5 V
+    {metric::kBatteryCurrentMa, K::Gauge, -6000, 6000, 240, false},
+    {metric::kBatteryPowerW, K::Gauge, -30, 30, 240, false},
+    {metric::kTempCpuC, K::Gauge, 0, 120, 240, false},
+    {metric::kTempGpuC, K::Gauge, 0, 120, 240, false},
+    {metric::kTempDdrC, K::Gauge, 0, 120, 240, false},
+    {metric::kTempBatteryC, K::Gauge, 0, 80, 160, false},
+    {metric::kTempDisplayC, K::Gauge, 0, 120, 240, false},
+    {metric::kTempExhaustC, K::Gauge, 0, 120, 240, false},
+    {metric::kTempHeatsinkC, K::Gauge, 0, 120, 240, false},
+    {metric::kThrottleCpu, K::Flag, 0, 0, 0, false},
+    {metric::kThrottleGpu, K::Flag, 0, 0, 0, false},
+    {metric::kFanRpm, K::Gauge, 0, 10000, 100, false},
+    {metric::kNetRxMbps, K::Gauge, 0, 1000, 200, false},
+    {metric::kNetTxMbps, K::Gauge, 0, 1000, 200, false},
+    {metric::kNetSignalDbm, K::Gauge, -100, 0, 100, false},
+    {metric::kCtrlLeftPct, K::Gauge, 0, 100, 100, false},
+    {metric::kCtrlRightPct, K::Gauge, 0, 100, 100, false},
+    {metric::kSelfCpuPct, K::Gauge, 0, 100, 200, false},
+    {metric::kSelfRssMib, K::Gauge, 0, 1024, 256, false},
 };
 
 }  // namespace
 
 const std::vector<MetricDef>& registry() {
     return kRegistry;
+}
+
+const std::vector<LogColumn>& sessionLogColumns() {
+    return kLogColumns;
 }
 
 const MetricDef* findMetric(uint16_t id) {
@@ -287,6 +341,7 @@ const char* sourceName(SourceId source) {
         case SourceId::SceneApp: return "scene_app";
         case SourceId::Uptime: return "uptime";
         case SourceId::SelfCost: return "self_cost";
+        case SourceId::SessionLog: return "session_log";
         case SourceId::Count: break;
     }
     return "unknown";

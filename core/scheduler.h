@@ -17,20 +17,21 @@ struct DemandInputs {
     bool hudShown = false;    ///< the HUD overlay is switched on
     bool hmdInUse = false;    ///< HMD activity level isn't standby (off-head reads standby)
     bool editorOpen = false;  ///< the dashboard tab (editor) is visible
+    bool record = false;      ///< Direct Record is on: it reads with the panel hidden too
 
     bool operator==(const DemandInputs& o) const {
-        return hudShown == o.hudShown && hmdInUse == o.hmdInUse && editorOpen == o.editorOpen;
+        return hudShown == o.hudShown && hmdInUse == o.hmdInUse && editorOpen == o.editorOpen && record == o.record;
     }
     bool operator!=(const DemandInputs& o) const { return !(*this == o); }
 };
 
 /**
- * "Someone looking" = HUD shown and the headset in use, or the editor open.
+ * "Someone looking" = HUD shown and the headset in use, or the editor open, or Direct Record on.
  * @param d the signals
  * @return true if sources may be read
  */
 inline bool someoneLooking(const DemandInputs& d) {
-    return (d.hudShown && d.hmdInUse) || d.editorOpen;
+    return (d.hudShown && d.hmdInUse) || d.editorOpen || d.record;
 }
 
 /**
@@ -82,6 +83,13 @@ public:
     void setDemand(const DemandInputs& demand);
 
     /**
+     * Sources read whatever the demand and the layout (Crash Record's 1 Hz kit), at their own interval. Doesn't make
+     * anyone "looking": the other sources stay paused.
+     * @param sources the pinned sources (empty = none)
+     */
+    void setPinnedSources(const std::vector<SourceId>& sources);
+
+    /**
      * Runs every active source that is due.
      * @param now monotonic seconds
      * @return number of sources read
@@ -96,8 +104,8 @@ public:
 
     /**
      * Makes the source due now, so the next runDue reads it, if it is wanted (a widget on the panel uses it and
-     * someone is looking). Does nothing otherwise: the read then happens when it becomes wanted, as usual.
-     * For events that say a value changed (the scene app).
+     * someone is looking, or it's pinned). Does nothing otherwise: the read then happens when it becomes wanted, as
+     * usual. For events that say a value changed (the scene app).
      */
     void requestRead(SourceId source);
 
@@ -137,6 +145,7 @@ private:
     std::vector<WidgetType> widgets_;
     std::vector<bool> compact_;  ///< per widgets_ entry: the card is compact
     DemandInputs demand_;
+    uint32_t pinnedMask_ = 0;  ///< setPinnedSources: bit per SourceId
     uint64_t recomputes_ = 0;
     double now_ = 0.0;  ///< last time passed to runDue (activation schedules the read for then)
 

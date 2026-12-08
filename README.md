@@ -12,7 +12,7 @@ Recorded inside the headset while playing Half-Life: Alyx (no sound). The panel 
 
 The panel follows your head and sits in the lower left of your view by default. It can also be worn on your left or right controller like a wristwatch, or pinned in the room, and it shows the time on its bottom line. Where it's attached, position, facing, size, opacity, clock and language (English / Japanese) can be changed from the SteamVR dashboard.
 
-The panel is a grid of widgets (Frame, Power, Temp, CPU, GPU & RAM, Network, Battery, General, CPU items, RAM items). The **Layout** page of the dashboard tab moves them between columns, adds and removes them, and switches **Compact** off on a card to show more of it; the **Profiles** page saves layouts and switches between them. A widget that isn't on the panel reads nothing, and nothing is read at all while nobody can see the panel (hidden, headset off your head) unless the dashboard tab is open.
+The panel is a grid of widgets (Frame, Power, Temp, CPU, GPU & RAM, Network, Battery, General, CPU items, RAM items). The **Layout** page of the dashboard tab moves them between columns, adds and removes them, and switches **Compact** off on a card to show more of it; the **Profiles** page saves layouts and switches between them. A widget that isn't on the panel reads nothing, and nothing is read at all while nobody can see the panel (hidden, headset off your head) unless the dashboard tab is open or a log on the **Logs** page needs it (see [Logs](#logs)).
 
 ![The Layout page of the settings tab in the SteamVR dashboard](docs/images/settings-en.png)
 
@@ -43,7 +43,7 @@ Every widget but GPU & RAM and the process lists has a **Compact** switch. Compa
 | Battery | The voltage × current line, charge in mAh (now / full / design), time to full or to empty while charging or discharging, health and cycles, the charger's mode (CC, CV, Full, Paused, ...), the set charge current, and with a cable in: the USB type, what the charger offers over USB-PD, what arrives, and the voltage lost on the way (**Sag**, yellow from 10 % of the offered voltage) |
 | Temp | DDR, then eleven spots: the battery, near the display / exhaust / heat sink, the NPU, cameras, video, and near the Wi-Fi chip, the flash, the nRF radio and the 40-pin connector |
 | Network | Both links in one card instead of the one in use: **Dongle** (the Steam Link dongle, `wlanap`) and then **Wi-Fi** (`wlan0`), each with its signal, ↓/↑ rates, link rate, band, channel, channel width and the headset's IP address on that link, or **Not connected** |
-| General | Uptime (since the headset was switched on, sleep included), the app in front (**App**), and what this overlay costs (**HUD cost**: its CPU % of one core, its memory, and an estimate of its power) |
+| General | Uptime (since the headset was switched on, sleep included), the app in front (**App**), and what this overlay costs (**HUD cost**: its CPU % of one core, its memory, and an estimate of its power). Then, each only when there's something to show: why the headset last powered off (**Power-off**) and a crash log kept at start (**Crash**, see [Logs](#logs)) |
 
 Two more widgets list processes:
 
@@ -120,8 +120,8 @@ Options:
 
   | Control | What it does |
   |---|---|
-  | Placement / Layout / Profiles | The three pages of the tab (next to the title). The tab opens on Placement, which has the controls below |
-  | Show: On / Off | Show or hide the panel. While hidden, nothing is read or drawn |
+  | Placement / Layout / Profiles / Logs | The four pages of the tab (next to the title). The tab opens on Placement, which has the controls below |
+  | Show: On / Off | Show or hide the panel. While hidden, nothing is drawn and nothing is read, except what Direct Record or Crash Record on the Logs page reads (see [Logs](#logs)) |
   | Size − / + | Width of one column of the panel in 2 cm steps (6 cm to 1 m). A layout with more columns is that many times wider |
   | Opacity − / + | In 10 % steps (20 % to 100 %) |
   | Clock: Off / 12h / 24h | The clock on the panel's bottom line: the headset's time, 24-hour by default, 12-hour with AM / PM, or hidden |
@@ -148,6 +148,7 @@ Options:
   Changes apply immediately and are saved to the settings file.
 - **Layout page**: the left card shows the panel's columns, one card per widget. Drag a card to another place or column (drop it on the dashed **New column** lane for a new one; up to 8 columns of 16 widgets), or onto the palette on the right to remove it. Tap a widget in the palette to add it to the shortest column, or drag it where you want it. Tap a card to select it: its settings show under the palette (**Compact** for every widget but GPU & RAM and the process lists, the rows, **One row per name** and **Hide system** for CPU items and RAM items, and **Remove**). Every change is saved at once and shows on the panel. The thumbstick scrolls the columns when they don't fit.
 - **Profiles page**: a profile is a saved layout (columns, widgets and their settings; placement and app settings aren't part of it). **New profile** saves the layout you have now (up to 8), **Use** loads the selected one, **Save** writes the layout you have now into the active profile, **Rename** opens SteamVR's keyboard, **Delete** removes the selected one, and **Reset to default** puts the default layout back (your profiles stay). **Use** and **Reset to default** ask for a second tap when the layout's changes would be lost, and **Delete** always does. Profiles are files in `~/.config/frame-perf-overlay/profiles/`.
+- **Logs page**: the four ways to keep a log of the readings (**Session Record**, **Direct Record**, **Direct Save** and **Crash Record**), each on its own card with its switch or button, and the last power-off reason. See [Logs](#logs).
 - **In the room**: the panel stays at a fixed spot in the room. While the dashboard is open, point the laser at the panel and hold the trigger to carry it; it's saved where you let go. Moving the laser to the other controller (for example with its grip), closing the dashboard or changing a setting while carrying it also lets go. While the dashboard is closed, the panel doesn't take the laser, so it never gets in the way of a game.
 - **On your hand**: the panel follows the controller (SteamVR's tracking of the controller, not hand tracking). If the controller or the headset loses tracking, the panel hides at once and fades back in when tracking returns. The **Perf** tab still works while the panel is hidden. The best position and facing depend on how you hold the controller, so adjust them with the headset on.
 - **Updates**: a bar in the title row, right of the title, always shows the running version, e.g. `Up to date (0.2.0)` (with the automatic check turned off, just the version until you check), with a **Check now** button that asks GitHub right away (it works even with the automatic check turned off). What the bar shows:
@@ -163,7 +164,7 @@ Options:
 
 `~/.config/frame-perf-overlay/config.json` (under `$XDG_CONFIG_HOME` if that is set). If it doesn't exist, the defaults are used. The dashboard writes it for you; you only need to edit it by hand for the thresholds or the fonts. Keys you leave out keep their defaults. Changes are picked up while the app runs (within one update). If the JSON is broken, the app keeps its previous settings and writes the reason to the log. Out-of-range values are clamped and unknown keys are reported in the log.
 
-A file with every key at its default value is in [`contrib/config.example.json`](contrib/config.example.json).
+A file with every key at its default value is in [`contrib/config.example.json`](contrib/config.example.json) (it leaves out the keys that are written only when used: `detached_pose`, `detached_curve_deg`, `session_logs` and `crash_recorder`).
 
 | Key | Default | Meaning |
 |---|---|---|
@@ -187,6 +188,8 @@ A file with every key at its default value is in [`contrib/config.example.json`]
 | `font` / `font_bold` | Noto Sans CJK Regular / Bold | Font files. If they can't be read, "Noto Sans CJK JP" is looked up with fontconfig |
 | `layout` | two columns: Frame, Power, Temp (compact), CPU / GPU & RAM, Network, Battery (compact), General | The widget grid, written by the **Layout** page: `{"version": N, "columns": [[{"type": "frame"}, ...], ...]}`. Widget types are `frame`, `cpu`, `gpu_ram`, `power`, `battery`, `temp`, `cpu_items`, `ram_items`, `network` and `general`; `frame`, `cpu`, `power`, `battery`, `temp`, `network` and `general` take `"compact"` (left out: on, except `battery` and `temp`, where it's off as before); `cpu_items` and `ram_items` take `"max_items"` (1-50), `"sum_same_name"` and `"hide_system"`. A file without `layout` (or with a broken one) gets the default, and the next save writes it out |
 | `active_profile` | `""` | The profile last used or saved on the **Profiles** page (`"profile-2"`), `""` for none |
+| `session_logs` | `false` | **Session Record** on the **Logs** page: `true` keeps a log of each game (see [Logs](#logs)). Written only when it's on |
+| `crash_recorder` | `false` | **Crash Record** on the **Logs** page: `true` keeps the last 10 minutes in a loop on disk (see [Logs](#logs)). Written only when it's on |
 | `thresholds.fps_warn_ratio` / `fps_crit_ratio` | `0.95` / `0.75` | Yellow / red when the app's frame rate is **below** refresh rate × this ratio |
 | `thresholds.frame_warn_ratio` / `frame_crit_ratio` | `0.9` / `1.0` | Yellow / red when GPU or CPU time is at least the frame budget × this factor |
 | `thresholds.reproj_warn_pct` / `reproj_crit_pct` | `5` / `20` | Reprojection ratio (%). Any dropped frame also turns it yellow |
@@ -211,6 +214,25 @@ To use a different file, start the program with `--config PATH`.
   ]
 }
 ```
+
+## Logs
+
+The **Logs** page of the Perf tab has four ways to keep a log of the readings. Each one works on its own, and all of them are off when you install (Direct Record is off at every start). A log has the readings of the widgets on the panel: a reading no widget shows isn't read, so it isn't logged either.
+
+| Way | What it does | Files |
+|---|---|---|
+| **Session Record** (On / Off, saved as `session_logs`) | Detects when a game starts and logs it until it exits: a summary (`.json`: the average, lowest and highest of each reading, the 5th and 95th percentile of each level such as fps or temperature, counts for dropped frames and throttling, and the end-of-session card) and a timeline (`.csv.gz`: every reading, once a second; every 5 seconds past 4 hours). They're kept in memory and written once, when the game ends (or when the app quits). Going to SteamVR Home and back to the same game within a minute stays one game; a game with less than a minute of readings (seconds with at least one value) isn't saved. When a game ends, a card with its summary shows over the panel for 10 seconds. While streaming from a PC, the headset only sees Steam Link, so the session is called `PC stream` | `sessions/`, the last 10 |
+| **Direct Record** (On / Off) | Logs from when you turn it on until you turn it off, even with the panel hidden. The timeline (`.csv`) is written as it goes (every 5 seconds), the summary (`.json`) when it stops | `saves/…_record.csv` / `.json` |
+| **Direct Save** (Save now) | Saves the last 10 minutes right now: the timeline (`.csv.gz`) and its summary (`.json`; with Session Record on, the open game's summary so far too) | `saves/…_save.csv.gz` / `.json` |
+| **Crash Record** (On / Off, saved as `crash_recorder`) | Keeps the last 10 minutes of battery, power, temperatures, fan, throttling and uptime in a loop on disk (once a second, flushed every 5 seconds), so the log survives a crash or the battery running out. If the app didn't quit cleanly, the next start keeps that loop as a CSV and says **Crash log kept (hh:mm)** on the Logs page and on General with Compact off | `crashes/`, the last 5 (the loop itself is in `crash/`) |
+
+The files are in `~/.local/state/frame-perf-overlay/` (under `$XDG_STATE_HOME` if that is set). Only files named like the app's own (`2026-10-17_130509_VRChat…`) are counted and pruned; anything else you put there is left alone.
+
+**Session Record and the wrist**: with Session Record off, a panel on a hand stops reading while it's faded out (as before). With it on, the readings go on while the panel is switched on, so a game's log has no holes when you lower your hand; the panel itself is still only drawn while you can see it. Direct Record reads even with the panel hidden, and Crash Record reads only its own readings, whatever is on the panel.
+
+**Last power-off**: once per boot, the app reads why the headset last powered off from this boot's kernel log (the power-management chip's lines, through the systemd journal, no sudo: `qcom-pon …: PON_POFF_REASON1 0x02` on older kernels, `PON: poff_reason [0x02]: PS_HOLD` on Linux 7.2) and remembers it in `power_off.json` for the rest of the boot. Known reasons show as words (**Normal restart**, **Normal shutdown**); others show as the raw register values. It's on the Crash Record card and on General with Compact off.
+
+With every way off, the only file the app writes for this is `power_off.json`, once per boot (it still logs what it sees, like a new game, to the systemd journal; that's not a file of its own).
 
 ## Autostart
 
@@ -290,6 +312,7 @@ Some values were checked against another source on a Steam Frame; others are est
 - Files it writes: its own settings file (a temporary `config.json.tmp` next to it, renamed into place); `hide_rules.json` next to it, once, if it isn't there; a small lock file in `/run/user/<uid>` (memory only; `/tmp` if that folder doesn't exist) holding the app's process ID; and, only when checking or installing updates, the update helper's own cache files under `~/.cache/frame-perf-overlay/` (the last check's answer, install progress/log, a lock folder while it runs, and a working folder `update/` for the downloaded tar.gz and its extracted files, which is emptied when the install ends; a copy of the helper script stays there — see [Updates](#updates)).
 - When the panel is on a hand, it reads the position and orientation of that controller and of the headset from SteamVR to place and fade the panel. It uses them only in memory; they aren't saved, logged or sent anywhere.
 - Logs stay on the headset in the systemd journal.
+- The logs on the **Logs** page (see [Logs](#logs)) stay on the headset in `~/.local/state/frame-perf-overlay/`. Besides the readings, they hold the name and SteamVR key of the app in front. Nothing is written there until you turn a way to log on, except `power_off.json` (the last power-off reason, once per boot).
 
 ## Disclaimer
 
@@ -297,20 +320,20 @@ Some values were checked against another source on a Steam Frame; others are est
 - Use at your own risk. The software comes with no warranty (see [LICENSE](LICENSE)). **The author is not responsible for any damage from using it, including damage to your headset or your Steam account.**
 - It was made by the author with an AI assistant (Claude), includes code contributed by others (see [CHANGELOG.md](CHANGELOG.md)), and was tested on the author's own Steam Frame. It may not behave the same on yours.
 - What it does on your headset:
-  - It only **reads** from sysfs and `/proc` (sensors, CPU and memory). It never writes there, and it doesn't touch fans, clocks, power settings or cameras. To pick the default language it also reads the `language` line of Steam's `~/.steam/registry.vdf` once at startup (read only).
-  - It writes only: its own settings file; the files `install.sh` puts under `~/.local`, the service file under `~/.config/systemd/user` and `~/.config/frame-perf-overlay/install-args`; the update helper's cache files under `~/.cache/frame-perf-overlay/` (see [Privacy](#privacy)); when you use the **Autostart** switch, `systemctl --user enable` / `disable` for its own service; and, when you confirm an update, a temporary systemd user unit (`frame-perf-overlay-update`, started with `systemd-run --user`) that runs the new release's `install.sh`.
+  - It only **reads** from sysfs and `/proc` (sensors, CPU and memory). It never writes there, and it doesn't touch fans, clocks, power settings or cameras. To pick the default language it also reads the `language` line of Steam's `~/.steam/registry.vdf` once at startup (read only), and once per boot it reads this boot's kernel messages from the systemd journal for the last power-off reason (read only).
+  - It writes only: its own settings file; the logs you turn on and the last power-off reason in `~/.local/state/frame-perf-overlay/` (see [Logs](#logs)); the files `install.sh` puts under `~/.local`, the service file under `~/.config/systemd/user` and `~/.config/frame-perf-overlay/install-args`; the update helper's cache files under `~/.cache/frame-perf-overlay/` (see [Privacy](#privacy)); when you use the **Autostart** switch, `systemctl --user enable` / `disable` for its own service; and, when you confirm an update, a temporary systemd user unit (`frame-perf-overlay-update`, started with `systemd-run --user`) that runs the new release's `install.sh`.
   - Its only outside network access is the GitHub update check described in [Privacy](#privacy) — nothing else it does talks to any server, on or off the headset.
   - It doesn't change any Steam or SteamVR files or settings. It is an ordinary OpenVR overlay and uses only the public OpenVR API.
 - The app doesn't modify or inject into Steam or SteamVR; it works like any other SteamVR overlay app and reads information that Linux gives to normal users. The [Steam Subscriber Agreement](https://store.steampowered.com/subscriber_agreement/) still applies to how you use Steam, so if you have doubts, read it and decide for yourself.
 
 ## Development
 
-Build on the headset (the program links against SteamOS's cairo, FreeType, libnl and Vulkan loader and SteamVR's `libopenvr_api.so`). The tools and libraries are already on SteamOS: cmake, ninja, g++, pkg-config, and the cairo, freetype2, vulkan and libnl-genl-3.0 development files. `openvr.h` (OpenVR SDK 2.15.6) is bundled in `third_party/openvr/`.
+Build on the headset (the program links against SteamOS's cairo, FreeType, libnl, Vulkan loader, zlib and libsystemd and SteamVR's `libopenvr_api.so`). The tools and libraries are already on SteamOS: cmake, ninja, g++, pkg-config, and the cairo, freetype2, vulkan, libnl-genl-3.0, zlib and libsystemd development files. `openvr.h` (OpenVR SDK 2.15.6) is bundled in `third_party/openvr/`.
 
 ```sh
 cmake -G Ninja -S . -B build
 cmake --build build
-ctest --test-dir build --output-on-failure  # tests (wrist geometry, fade, clock, settings file and its upgrade, settings buttons, pixel conversion, sensors, widgets and layout editor, the read schedule)
+ctest --test-dir build --output-on-failure  # tests (wrist geometry, fade, clock, settings file and its upgrade, settings buttons, pixel conversion, sensors, widgets and layout editor, the read schedule, the logs)
 ./install.sh               # installs build/frame-perf-overlay
 scripts/package.sh         # release build: dist/frame-perf-overlay-<version>.tar.gz, dist/SHA256SUMS
 ```
@@ -327,13 +350,15 @@ Useful options (all of them work without SteamVR, except the last one):
 ./build/frame-perf-overlay --dump-settings-png settings.png --language en
 ./build/frame-perf-overlay --dump-settings-png wrist.png --config wrist.json --language en  # wrist.json: {"attachment": "left_wrist"}
 ./build/frame-perf-overlay --dump-settings-png update.png --preview-update available --language en
+./build/frame-perf-overlay --dump-settings-png logs.png --preview-page logs --language en  # the Logs page with sample states
+./build/frame-perf-overlay --dump-png end-card.png --fake-frames --fake-end-card --language en  # the end-of-session card
 ./build/frame-perf-overlay --contrast-report        # WCAG contrast of every color pair used
 ./build/frame-perf-overlay --verbose                # run as the overlay and log the values every few seconds
 ```
 
 `--help` lists every option, including every `--preview-update` state.
 
-The code is in `core/` (platform-free: the metric registry, the value store, the demand-driven scheduler, the layout and its edits), `core/render/` (cairo: the widgets and the grid renderer) and `headset/` (OpenVR, sensors, the dashboard tab). Every reading goes through the registry: each metric has one owner widget and one source, and a source is read only when a widget on the panel needs it and someone is looking. The version is set in `CMakeLists.txt` (`project(... VERSION ...)`) and shown by `--version`.
+The code is in `core/` (platform-free: the metric registry, the value store, the demand-driven scheduler, the layout and its edits, the session logs), `core/render/` (cairo: the widgets and the grid renderer) and `headset/` (OpenVR, sensors, the dashboard tab). Every reading goes through the registry: each metric has one owner widget and one source, and a source is read only when a widget on the panel needs it and someone is looking. Two exceptions, both on the Logs page: Direct Record counts as someone looking, and Crash Record keeps its own few sources read (`Scheduler::setPinnedSources`). The version is set in `CMakeLists.txt` (`project(... VERSION ...)`) and shown by `--version`.
 
 Release builds use size optimization, section garbage collection and LTO when the compiler supports it. Set `-DFRAME_PERF_OPTIMIZE_SIZE=OFF` to use the compiler's ordinary speed optimization with LTO. Exceptions, floating-point rules and debug builds are unchanged. The tests include exact pixel-conversion and placement checks and synthetic CPU/GPU sensor files; `./build/ui-helpers-test --benchmark` compares conversion CPU time with the previous algorithm.
 
