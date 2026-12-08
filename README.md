@@ -168,7 +168,7 @@ A file with every key at its default value is in [`contrib/config.example.json`]
 
 | Key | Default | Meaning |
 |---|---|---|
-| `visible` | `true` | `false` hides the panel (and stops reading and drawing) |
+| `visible` | `true` | `false` hides the panel. Nothing is drawn and nothing is read, except what Direct Record or Crash Record reads (see [Logs](#logs)) |
 | `update_check` | `true` | `false` turns off the automatic checks for a new release (at start and daily). The **Check now** button in the Perf tab still works either way |
 | `language` | your Steam language | `"en"` (English) or `"ja"` (Japanese) |
 | `attachment` | `"head"` | Where the panel is attached: `"head"`, `"left_wrist"` or `"right_wrist"` (the left / right controller), or `"detached"` (Room: pinned in the room) |
