@@ -14,6 +14,9 @@ constexpr double kDueSlackSec = 0.05;
 /** After a resumed (baseline) read of a delta source, the next read comes this soon (or after the interval). */
 constexpr double kResumeRefillSec = 0.25;
 
+/** A source read only because it's pinned (no widget on a looked-at panel uses it) is read at most this often. */
+constexpr double kPinnedOnlySec = 1.0;
+
 size_t indexOf(SourceId source) {
     return static_cast<size_t>(source);
 }
@@ -76,7 +79,7 @@ void Scheduler::setUpdateInterval(double seconds) {
         if (!s.perUpdate || s.interval == seconds) continue;
         s.interval = seconds;
         // Shorter: the next read comes at the new interval, not the old one's
-        if (s.lastRead >= 0.0) s.nextDue = std::min(s.nextDue, s.lastRead + seconds);
+        if (s.lastRead >= 0.0) s.nextDue = std::min(s.nextDue, s.lastRead + readInterval(s));
     }
 }
 
@@ -111,14 +114,21 @@ void Scheduler::recompute() {
                 }
             }
         }
-        // A pinned source (Crash Record's kit) counts one reference of its own, looking or not
-        if (s.interval > 0.0 && (pinnedMask_ & (1u << i))) ++refs;
+        // A pinned source (Crash Record's kit) counts one reference of its own, looking or not. With no other
+        // reference it's read at most once a second (the recorder's rate), not at the panel's update interval
+        const bool pinned = s.interval > 0.0 && (pinnedMask_ & (1u << i));
+        const bool pinnedOnly = pinned && refs == 0;
+        if (pinned) ++refs;
         if (s.refs == 0 && refs > 0) {
             // Just became active: read on the next runDue, and tell the reader its baseline is stale
             s.nextDue = now_;
             s.pendingResume = true;
+        } else if (s.pinnedOnly && !pinnedOnly && refs > 0 && s.lastRead >= 0.0) {
+            // A widget uses it again: back to its own interval now, not after the slower pinned one
+            s.nextDue = std::min(s.nextDue, s.lastRead + s.interval);
         }
         s.refs = refs;
+        s.pinnedOnly = pinnedOnly;
     }
 }
 
@@ -128,25 +138,26 @@ int Scheduler::runDue(double now) {
     for (size_t i = 0; i < kSourceCount; ++i) {
         SourceState& s = sources_[i];
         if (s.refs == 0 || !s.read) continue;
+        const double interval = readInterval(s);
         // At most a quarter of the interval early, so a fast caller (the 50 ms dashboard poll) can't read a 100 ms
         // source twice as often
-        if (now < s.nextDue - std::min(kDueSlackSec, s.interval / 4)) continue;
+        if (now < s.nextDue - std::min(kDueSlackSec, interval / 4)) continue;
         const bool resumed = s.pendingResume;
         s.pendingResume = false;
         s.read(now, resumed);
         ++s.reads;
         s.lastRead = now;
-        if (resumed && readsDeltas(i) && s.interval > kResumeRefillSec) {
+        if (resumed && readsDeltas(i) && interval > kResumeRefillSec) {
             // The first read after a pause only rebuilds a delta's baseline (CPU %, network rates), so one extra
             // read comes soon; the one after it is back on this read's grid, in step with the other sources
             s.nextDue = now + kResumeRefillSec;
-            s.afterRefill = now + s.interval;
+            s.afterRefill = now + interval;
         } else if (s.afterRefill >= 0.0 && !resumed) {
-            s.nextDue = s.afterRefill > now ? s.afterRefill : now + s.interval;  // a late refill doesn't catch up
+            s.nextDue = s.afterRefill > now ? s.afterRefill : now + interval;  // a late refill doesn't catch up
             s.afterRefill = -1.0;
         } else {
             // From the due time when read a little early (keeps the cadence), from now when late (no catching up)
-            s.nextDue = std::max(now, s.nextDue) + s.interval;
+            s.nextDue = std::max(now, s.nextDue) + interval;
             s.afterRefill = -1.0;
         }
         ++ran;
@@ -182,6 +193,14 @@ double Scheduler::interval(SourceId source) const {
     return validSource(source) ? sources_[indexOf(source)].interval : 0.0;
 }
 
+double Scheduler::readInterval(const SourceState& s) {
+    return s.pinnedOnly ? std::max(s.interval, kPinnedOnlySec) : s.interval;
+}
+
+double Scheduler::readInterval(SourceId source) const {
+    return validSource(source) ? readInterval(sources_[indexOf(source)]) : 0.0;
+}
+
 std::string Scheduler::dump(double now) const {
     std::string out;
     char line[256];
@@ -211,8 +230,9 @@ std::string Scheduler::dump(double now) const {
         } else {
             std::snprintf(last, sizeof(last), "%.1fs ago", now - s.lastRead);
         }
-        std::snprintf(line, sizeof(line), "%-14s %8.1fs %5u %8llu %10s%s\n", sourceName(static_cast<SourceId>(i)),
-                      s.interval, s.refs, static_cast<unsigned long long>(s.reads), last, s.read ? "" : "  (no reader)");
+        std::snprintf(line, sizeof(line), "%-14s %8.1fs %5u %8llu %10s%s%s\n", sourceName(static_cast<SourceId>(i)),
+                      readInterval(s), s.refs, static_cast<unsigned long long>(s.reads), last,
+                      s.read ? "" : "  (no reader)", s.pinnedOnly ? "  (pinned only)" : "");
         out += line;
     }
     return out;

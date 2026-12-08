@@ -83,8 +83,9 @@ public:
     void setDemand(const DemandInputs& demand);
 
     /**
-     * Sources read whatever the demand and the layout (Crash Record's 1 Hz kit), at their own interval. Doesn't make
-     * anyone "looking": the other sources stay paused.
+     * Sources read whatever the demand and the layout (Crash Record's 1 Hz kit). Doesn't make anyone "looking": the
+     * other sources stay paused. A source read only because it's pinned (no widget on a looked-at panel uses it) is
+     * read at most once a second; while a widget uses it too, at its own interval.
      * @param sources the pinned sources (empty = none)
      */
     void setPinnedSources(const std::vector<SourceId>& sources);
@@ -115,6 +116,8 @@ public:
     uint64_t readCount(SourceId source) const;
     /** @return the source's read interval in seconds (shortest interval among its metrics); 0 if it has none */
     double interval(SourceId source) const;
+    /** @return the interval it's read at now: interval(), or at least 1 s while it's active only because it's pinned */
+    double readInterval(SourceId source) const;
     /** @return how many times the reference counts were recomputed */
     uint64_t recomputeCount() const { return recomputes_; }
     /** @return the current signals */
@@ -136,6 +139,7 @@ private:
         bool pendingResume = true;  ///< next read is the first since (re)activation
         double afterRefill = -1.0;  ///< >= 0: the next read is the resume refill, and the one after is due then
         bool perUpdate = false;     ///< a metric of it is read every update (kPerUpdateMs): setUpdateInterval moves it
+        bool pinnedOnly = false;    ///< active only because it's pinned: read at most once a second
         ReadFn read;
         /** Widgets owning at least one metric from this source (bit per WidgetType). */
         uint32_t ownerMask = 0;
@@ -150,6 +154,7 @@ private:
     double now_ = 0.0;  ///< last time passed to runDue (activation schedules the read for then)
 
     void recompute();
+    static double readInterval(const SourceState& s);
 };
 
 }  // namespace frame_perf_overlay

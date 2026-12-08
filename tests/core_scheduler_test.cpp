@@ -566,7 +566,7 @@ void testRecomputeCount() {
     CHECK(r.sched.recomputeCount() == start + 2);
 }
 
-// Crash Record pins a source: it reads at its own interval with nobody looking and an empty layout
+// Crash Record pins a source: it reads with nobody looking and an empty layout, at most once a second
 void testPinnedSource() {
     Rig r;  // no widgets, no demand
     CHECK(!someoneLooking(r.sched.demand()));
@@ -574,7 +574,8 @@ void testPinnedSource() {
     CHECK(r.sched.refCount(S::CpuLoad) == 1);
     CHECK(r.sched.refCount(S::GpuClock) == 0 && r.sched.refCount(S::Ram) == 0);
     r.run(6);
-    CHECK(r.c.cpu == 6);  // 500 ms source, 500 ms ticks
+    // 500 ms source, pinned only: 1 s. The baseline read at 0 and its refill at 0.5 (CpuLoad is a delta), then 1, 2
+    CHECK(r.c.cpu == 4);
     CHECK(r.c.gpu == 0 && r.c.ram == 0);
     CHECK(!someoneLooking(r.sched.demand()));  // pinning doesn't make anyone look
 
@@ -583,7 +584,7 @@ void testPinnedSource() {
     CHECK(r.sched.refCount(S::Ram) == 1);
     const int cpuBefore = r.c.cpu;
     r.run(8);  // 4 s
-    CHECK(r.c.cpu == cpuBefore + 8);
+    CHECK(r.c.cpu == cpuBefore + 4);
     CHECK(r.c.ram == 4);
 
     // the same set again changes nothing (no recompute)
@@ -603,13 +604,68 @@ void testPinnedSource() {
     q.sched.setEnabledWidgets({W::GpuRam});
     q.sched.setPinnedSources({S::CpuLoad});
     q.run(6);
-    CHECK(q.c.cpu == 6 && q.c.gpu == 0 && q.c.ram == 0);
+    CHECK(q.c.cpu == 4 && q.c.gpu == 0 && q.c.ram == 0);
     // pin + a widget that is looked at: both references count
     q.sched.setEnabledWidgets({W::Cpu});
     q.look();
     CHECK(q.sched.refCount(S::CpuLoad) == 2);
     q.sched.setDemand(DemandInputs {});
     CHECK(q.sched.refCount(S::CpuLoad) == 1);  // the pin stays when the panel isn't looked at
+}
+
+// A pinned source nobody's widget uses is read once a second, not at the update interval (Crash Record's kit with
+// the panel hidden at update_interval_ms 100: Temps was read 10 times a second for a 1 Hz ring). While a widget on a
+// looked-at panel uses it, its own interval again, at once
+void testPinnedOnlyReadsOncePerSecond() {
+    const std::vector<MetricDef> defs = {
+        {1, "temp.cpu", "", W::Temp, S::Temps, kPerUpdateMs, WireType::F32},
+    };
+    Scheduler sched(defs);
+    int reads = 0;
+    std::vector<double> at;
+    sched.addSource(S::Temps, [&](double now, bool) {
+        ++reads;
+        at.push_back(now);
+    });
+    sched.setUpdateInterval(0.1);
+    sched.setEnabledWidgets({W::Temp});
+    sched.setPinnedSources({S::Temps});
+    CHECK(sched.refCount(S::Temps) == 1);
+    CHECK(sched.interval(S::Temps) == 0.1);
+    CHECK(sched.readInterval(S::Temps) == 1.0);  // nobody looking: pinned only
+    double now = 0.0;
+    const auto run = [&](double seconds) {
+        for (const double end = now + seconds; now < end - 1e-9; now += 0.05) sched.runDue(now);
+    };
+    run(10.0);
+    CHECK(reads >= 10 && reads <= 11);  // about once a second (the 50 ms loop doesn't pull it in), not 100 times
+
+    // the panel shown, its Temp widget looked at: 100 ms again, from the last read, not a second later
+    const double shownAt = now;
+    DemandInputs d;
+    d.hudShown = true;
+    d.hmdInUse = true;
+    sched.setDemand(d);
+    CHECK(sched.refCount(S::Temps) == 2);
+    CHECK(sched.readInterval(S::Temps) == 0.1);
+    const int before = reads;
+    run(1.0);
+    CHECK(reads - before >= 9 && reads - before <= 11);
+    CHECK(at.size() > static_cast<size_t>(before) && at[static_cast<size_t>(before)] - shownAt <= 0.1 + 1e-9);
+
+    // hidden again: back to once a second
+    sched.setDemand(DemandInputs {});
+    CHECK(sched.readInterval(S::Temps) == 1.0);
+    const int hidden = reads;
+    run(5.0);
+    CHECK(reads - hidden >= 4 && reads - hidden <= 6);
+
+    // an update interval change doesn't pull a pinned-only source back to it
+    sched.setUpdateInterval(0.2);
+    const int moved = reads;
+    run(3.0);
+    CHECK(reads - moved >= 2 && reads - moved <= 4);
+    CHECK(sched.readInterval(S::Temps) == 1.0);
 }
 
 // Direct Record: DemandInputs::record makes someone look, so the layout's sources read with the panel hidden
@@ -692,6 +748,7 @@ int main() {
     testResumeRefillKeepsGrid();
     testRecomputeCount();
     testPinnedSource();
+    testPinnedOnlyReadsOncePerSecond();
     testRecordDemand();
     testSessionLogSourceIsFullCardOnly();
     if (failures) std::printf("%d check(s) failed\n", failures);
