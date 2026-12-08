@@ -79,8 +79,7 @@ void SessionService::setSessionLogs(bool on) {
     if (on == sessionLogs_) return;
     sessionLogs_ = on;
     if (!on) {
-        log_.endAll();
-        const size_t dropped = log_.takeEnded().size();  // the user turned it off: nothing is written
+        const size_t dropped = log_.stop();  // the user turned it off: nothing is written
         hudCard_.clear();
         hudCardUntil_ = 0;
         std::fprintf(stderr, "[session] Session Record off%s\n", dropped ? " (the open session wasn't saved)" : "");

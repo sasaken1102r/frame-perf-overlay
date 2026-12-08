@@ -250,6 +250,40 @@ void nameFilledInLater() {
     CHECK(log.current()->info.appName == "Name");
 }
 
+// Session Record turned on mid-game: the log starts when it began following, not at the game's launch, so the
+// duration, the file name and the timeline cover what was logged (and the 4 h full-rate limit isn't brought forward)
+void sessionRunningBeforeFollowingStartsThen() {
+    const SessionInfo game = info(1, "steam.app.1", "A", 1000);  // launched at 1000
+    SessionLog late(smallColumns(), "headset");
+    run(late, game, 4600, 1800);  // following from an hour later, for 30 min
+    late.endAll();
+    auto ended = late.takeEnded();
+    CHECK(ended.size() == 1);
+    if (ended.size() == 1) {
+        const SessionData& s = *ended[0];
+        CHECK(s.info.startUnix == 4600);
+        CHECK(endUnix(s) - s.info.startUnix == 1799);
+        CHECK(s.timeline.rows() == 1800);
+        CHECK(s.timeline.row(0).offset == 0);
+        CHECK(s.timeline.step() == 1);
+        CHECK(fileTime(s.info.startUnix) == fileTime(4600));
+    }
+
+    // following before the game started (Session Record already on): the game's own start, as before
+    SessionLog early(smallColumns(), "headset");
+    early.observe(SessionInfo(), 990);
+    early.observe(game, 1001);  // the first tick after the launch
+    CHECK(early.current() != nullptr && early.current()->info.startUnix == 1000);
+
+    // stop() (Session Record off) forgets when following began: on again later clamps to then
+    SessionLog again(smallColumns(), "headset");
+    run(again, game, 1000, 100);
+    CHECK(again.stop() == 1);
+    CHECK(again.current() == nullptr && again.takeEnded().empty());
+    run(again, game, 5000, 10);
+    CHECK(again.current() != nullptr && again.current()->info.startUnix == 5000);
+}
+
 // ---- Timeline ----
 
 void timelineFullRateThenFiveSecondRows() {
@@ -1583,6 +1617,7 @@ int main() {
     noSessionIgnoresSamples();
     repeatedSecondIsIgnored();
     nameFilledInLater();
+    sessionRunningBeforeFollowingStartsThen();
     timelineFullRateThenFiveSecondRows();
     timelineIgnoresRepeatedOffset();
     timelineCapHalves();

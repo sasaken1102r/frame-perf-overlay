@@ -4,6 +4,8 @@
 // - SessionLog follows the session id (SessionTracker). The session it leaves is parked until the new one
 //   has run kSessionDetourSec, so a short detour that comes back (game → Home → game) is merged, not split. While the
 //   session's app is gone (leftUnix) nothing is added, and id 0 (no app for kSessionDetourSec) ends it.
+//   A session that was already running when the log began following (Session Record turned on mid-game) starts
+//   when the log began, not when the game did: it has no data from before.
 // - RecentRing: the last 10 minutes at 1 s, for Save.
 // - Files: <start>_<app>.json (summary) + .csv.gz (timeline), written atomically; old ones pruned by count.
 // Platform-free (zlib for the .gz, std::filesystem for listing).
@@ -179,6 +181,12 @@ public:
     void add(int64_t nowUnix, const std::vector<float>& values);
     /** Ends every open session (exit). */
     void endAll();
+    /**
+     * Drops every open and ended session unsaved and forgets when following began (Session Record turned off): the
+     * next observe() starts following anew.
+     * @return how many sessions were dropped
+     */
+    size_t stop();
     /** @return sessions that ended since the last call, oldest first (short ones too: check dataSeconds) */
     std::vector<std::unique_ptr<SessionData>> takeEnded();
 
@@ -196,7 +204,9 @@ private:
     std::unique_ptr<SessionData> current_;
     std::unique_ptr<SessionData> parked_;  ///< the session before a possible detour
     std::vector<std::unique_ptr<SessionData>> ended_;
+    int64_t followSinceUnix_ = 0;  ///< the first observe() (since construction or stop()); 0 = not following yet
 
+    /** @return a new session, starting no earlier than followSinceUnix_ (nothing was logged before it) */
     std::unique_ptr<SessionData> start(const SessionInfo& info) const;
     void end(std::unique_ptr<SessionData> s);
 };

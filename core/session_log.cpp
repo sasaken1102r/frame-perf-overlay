@@ -383,6 +383,9 @@ SessionLog::SessionLog(std::vector<LogColumn> columns, std::string source)
 std::unique_ptr<SessionData> SessionLog::start(const SessionInfo& info) const {
     auto s = std::make_unique<SessionData>();
     s->info = info;
+    // A game already running when following began (Session Record turned on mid-game): its log starts now, so the
+    // duration, the file name and the timeline's offsets cover what was logged, not the time before it
+    s->info.startUnix = std::max(info.startUnix, followSinceUnix_);
     s->source = source_;
     s->stats.resize(columns_.size());
     for (const LogColumn& c : columns_) s->hist.emplace_back(c.histMin, c.histMax, c.bins);
@@ -397,6 +400,7 @@ void SessionLog::end(std::unique_ptr<SessionData> s) {
 }
 
 void SessionLog::observe(const SessionInfo& session, int64_t nowUnix) {
+    if (followSinceUnix_ == 0) followSinceUnix_ = nowUnix;
     if (session.id == 0) {
         endAll();  // no app for a whole detour (or no session at all): its end is when the app left
         return;
@@ -473,6 +477,14 @@ void addToSummary(SessionData& s, const std::vector<LogColumn>& columns, int64_t
 void SessionLog::endAll() {
     end(std::move(parked_));
     end(std::move(current_));
+}
+
+size_t SessionLog::stop() {
+    endAll();
+    const size_t dropped = ended_.size();
+    ended_.clear();
+    followSinceUnix_ = 0;
+    return dropped;
 }
 
 std::vector<std::unique_ptr<SessionData>> SessionLog::takeEnded() {
