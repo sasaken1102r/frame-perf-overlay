@@ -435,6 +435,34 @@ void pruneByCountKeepsRecordStemAsOne() {
     fs::remove_all(dir);
 }
 
+// Direct Save prunes saves/ to kKeepSaves stems: the open Direct Record (older than the saves made while it runs)
+// neither counts nor is deleted
+void saveDoesNotPruneTheOpenRecord() {
+    const std::string dir = tempDir("saveprune");
+    SessionService s(dir);
+    s.setRecord(true, game(), 100.0);
+    CHECK(s.recording());
+    const std::string csv = findFile(dir + "/saves", "_record.csv");
+    CHECK(!csv.empty());
+    // kKeepSaves - 1 saves newer than the record: with Save's own, exactly kKeepSaves without the record
+    for (int i = 1; i < frame_perf_overlay::slog::kKeepSaves; ++i) {
+        char stem[64];
+        std::snprintf(stem, sizeof(stem), "2099-01-%02d_100000_VRChat_save", i);
+        std::ofstream(dir + "/saves/" + stem + ".json") << "{}";
+        std::ofstream(dir + "/saves/" + stem + ".csv.gz") << "x";
+    }
+    const size_t all = 1 + 2 * static_cast<size_t>(frame_perf_overlay::slog::kKeepSaves);  // the CSV + 20 pairs
+    s.save(game(), 101.0);
+    CHECK(fs::exists(csv));
+    CHECK(fs::exists(dir + "/saves/2099-01-01_100000_VRChat_save.json"));  // nothing pruned
+    CHECK(fileCountDirect(dir + "/saves") == all);
+    s.save(game(), 102.0);  // the same second again (or the next: then the oldest save goes, never the record)
+    CHECK(fs::exists(csv));
+    CHECK(fileCountDirect(dir + "/saves") <= all);
+    s.shutdown();
+    fs::remove_all(dir);
+}
+
 // ---- Direct Save: Session Record on with an open session adds "session_so_far" ----
 
 void saveIncludesSessionSoFarWhileSessionRecordIsOn() {
@@ -605,6 +633,7 @@ int main() {
     recordWritesJsonSummaryOnStop();
     recordJsonSummaryWrittenOnShutdownToo();
     pruneByCountKeepsRecordStemAsOne();
+    saveDoesNotPruneTheOpenRecord();
     saveIncludesSessionSoFarWhileSessionRecordIsOn();
     recordWritesWithSessionLogsOff();
     if (failures == 0) std::printf("session_service_test: all passed\n");

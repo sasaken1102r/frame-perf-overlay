@@ -31,6 +31,12 @@ std::string baseName(const std::string& path) {
     return slash == std::string::npos ? path : path.substr(slash + 1);
 }
 
+/** @return the file name without its suffix (".csv", ".json", ".csv.gz"): the stem pruneByCount counts */
+std::string stemOf(const std::string& path) {
+    const std::string name = baseName(path);
+    return name.substr(0, name.find('.'));
+}
+
 }  // namespace
 
 SessionService::SessionService(std::string stateDir)
@@ -244,7 +250,8 @@ void SessionService::save(const SessionInfo& session, double now) {
         ok = !gz.empty() && atomicWriteFile(dir + "/" + stem + ".csv.gz", gz, error);
     }
     if (ok) {
-        slog::pruneByCount(dir, slog::kKeepSaves);
+        // the open Direct Record's CSV is still being written: it neither counts nor goes
+        slog::pruneByCount(dir, slog::kKeepSaves, record_.isOpen() ? stemOf(record_.path()) : std::string());
         const std::string seconds = std::to_string(ring_.sizeWithin(unixNow));
         ui_.saveLine = "Saved " + slog::clockTime(unixNow) + " (" + seconds + " s)";
         ui_.savePath = "saves/" + stem;

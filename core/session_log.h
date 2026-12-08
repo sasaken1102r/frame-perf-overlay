@@ -281,8 +281,9 @@ bool ownedLogFile(const std::string& name, std::string& stem);
 /**
  * Deletes the oldest of our log files (ownedLogFile) in dir beyond `keep` distinct stems. Names start with the time,
  * so they sort oldest first. Anything else in the folder is neither counted nor touched.
+ * @param skipStem a stem that's neither counted nor deleted (the open Direct Record's), "" = none
  */
-void pruneByCount(const std::string& dir, int keep);
+void pruneByCount(const std::string& dir, int keep, const std::string& skipStem = std::string());
 
 /** Appends rows to a CSV file (Record), flushed every flushSec. */
 class RecordWriter {

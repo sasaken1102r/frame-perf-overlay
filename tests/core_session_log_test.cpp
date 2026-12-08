@@ -775,6 +775,28 @@ void pruneKeepsNewestStems() {
     fs::remove_all(dir);
 }
 
+// The open Direct Record's stem is neither counted nor deleted
+void pruneSkipsTheOpenRecord() {
+    const std::string dir = tempDir("prune-skip");
+    std::ofstream(dir + "/2026-10-01_100000_g_record.csv") << "unix\n";  // the oldest: open, still being written
+    for (int i = 2; i <= 4; ++i) {
+        char stem[64];
+        std::snprintf(stem, sizeof(stem), "2026-10-%02d_100000_g_save", i);
+        std::ofstream(dir + "/" + stem + ".json") << "{}";
+        std::ofstream(dir + "/" + stem + ".csv.gz") << "x";
+    }
+    pruneByCount(dir, 3, "2026-10-01_100000_g_record");
+    CHECK(fileCount(dir) == 7);  // 3 saves fit the 3 kept: the record doesn't count
+    CHECK(fs::exists(dir + "/2026-10-01_100000_g_record.csv"));
+    pruneByCount(dir, 2, "2026-10-01_100000_g_record");
+    CHECK(fs::exists(dir + "/2026-10-01_100000_g_record.csv"));  // not deleted, though it's the oldest
+    CHECK(!fs::exists(dir + "/2026-10-02_100000_g_save.json"));
+    CHECK(fs::exists(dir + "/2026-10-03_100000_g_save.json"));
+    pruneByCount(dir, 2);  // closed: an ordinary stem again
+    CHECK(!fs::exists(dir + "/2026-10-01_100000_g_record.csv"));
+    fs::remove_all(dir);
+}
+
 void recordWriterFlushesOnBoundary() {
     const std::string dir = tempDir("record");
     const std::string path = dir + "/rec/out.csv";
@@ -1637,6 +1659,7 @@ int main() {
     pruneKeepsNewestStems();
     recentRingCutsByTime();
     pruneLeavesForeignFiles();
+    pruneSkipsTheOpenRecord();
     recordWriterFlushesOnBoundary();
     endCardLines();
     emptySummaryAndAddToSummary();

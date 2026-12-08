@@ -788,7 +788,7 @@ bool ownedLogFile(const std::string& name, std::string& stem) {
     return true;
 }
 
-void pruneByCount(const std::string& dir, int keep) {
+void pruneByCount(const std::string& dir, int keep, const std::string& skipStem) {
     namespace fs = std::filesystem;
     std::error_code ec;
     const fs::path root = fs::u8path(dir);
@@ -799,6 +799,7 @@ void pruneByCount(const std::string& dir, int keep) {
         const std::string name = it->path().filename().u8string();
         std::string stem;
         if (!ownedLogFile(name, stem)) continue;  // anything else in the folder is never counted or deleted
+        if (!skipStem.empty() && stem == skipStem) continue;  // the recording still being written
         files.emplace_back(stem, it->path());
         stems.insert(stem);
     }
