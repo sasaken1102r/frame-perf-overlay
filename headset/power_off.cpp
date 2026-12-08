@@ -194,6 +194,17 @@ bool readJournal(const std::string& bootId, PonReport& report, std::string& erro
     return true;
 }
 
+std::string cacheJson(const std::string& bootId, const std::string& text, const PonReport& report) {
+    // "regs" + "trigger" are what a later start decodes; "text" is for people reading the file
+    std::string regsJson;
+    for (const auto& r : report.regs) {
+        regsJson += (regsJson.empty() ? "" : ", ") + jsonString(r.first) + ": " + std::to_string(r.second);
+    }
+    return "{\n  \"boot_id\": " + jsonString(bootId) + ",\n  \"text\": " + jsonString(text) + ",\n  \"regs\": { " +
+           regsJson + " },\n  \"trigger\": " + jsonString(report.trigger) + ",\n  \"type\": " +
+           jsonString(report.type) + "\n}\n";
+}
+
 std::string lastPowerOff(const std::string& stateDir, std::string& log) {
     log.clear();
     const std::string path = stateDir + "/power_off.json";
@@ -241,16 +252,8 @@ std::string lastPowerOff(const std::string& stateDir, std::string& log) {
     }
     log = "last power-off: " + text + " (" + regs + "; trigger \"" + report.trigger + "\", type \"" + report.type +
           "\")";
-    // "regs" + "trigger" are what a later start decodes; "text" is for people reading the file
-    std::string regsJson;
-    for (const auto& r : report.regs) {
-        regsJson += (regsJson.empty() ? "" : ", ") + std::string("\"") + r.first + "\": " + std::to_string(r.second);
-    }
-    std::string json = "{\n  \"boot_id\": \"" + boot + "\",\n  \"text\": \"" + text + "\",\n  \"regs\": { " +
-                       regsJson + " },\n  \"trigger\": \"" + report.trigger + "\",\n  \"type\": \"" + report.type +
-                       "\"\n}\n";
     std::string saveError;
-    if (!frame_perf_overlay::atomicWriteFile(path, json, saveError)) log += "; can't remember it: " + saveError;
+    if (!frame_perf_overlay::atomicWriteFile(path, cacheJson(boot, text, report), saveError)) log += "; can't remember it: " + saveError;
     return text;
 }
 

@@ -214,6 +214,38 @@ void parsesLinux72Form() {
     CHECK(!none.any());
 }
 
+// power_off.json is real JSON whatever the kernel logged: quotes, backslashes and control characters in the trigger
+// or type are escaped, and a later start reads the same registers and trigger back (and decodes them again)
+void cacheJsonEscapesStrings() {
+    const std::string plain = cacheJson("abc", "Normal shutdown", normalShutdown());
+    // the ordinary case writes the same file as before
+    CHECK(plain == "{\n  \"boot_id\": \"abc\",\n  \"text\": \"Normal shutdown\",\n"
+                   "  \"regs\": { \"PON_OFF_REASON1\": 128, \"PON_ON_REASON\": 128, \"PON_PBS_FAULT_REASON1\": 0, "
+                   "\"PON_POFF_REASON1\": 2, \"PON_PON_REASON1\": 128, \"PON_WARM_RESET_REASON1\": 2 },\n"
+                   "  \"trigger\": \"KPDPWR_N\",\n  \"type\": \"PON reset seq\"\n}\n");
+
+    const std::string boot = currentBootId();
+    CHECK(!boot.empty());
+    char dirTemplate[] = "/tmp/fpo-poweroff-XXXXXX";
+    const char* dir = mkdtemp(dirTemplate);
+    CHECK(dir != nullptr);
+    if (dir == nullptr || boot.empty()) return;
+    PonReport odd;
+    odd.regs["PON_POFF_REASON1"] = 2;
+    odd.regs["PON_OFF_REASON1"] = 0x80;
+    odd.trigger = "K \"x\" \\ y\tz";
+    odd.type = "a\nb";
+    const std::string text = decode(odd);  // unknown trigger: the raw text, quotes and all
+    CHECK(text.find("\"x\"") != std::string::npos);
+    const std::string path = std::string(dir) + "/power_off.json";
+    std::ofstream(path) << cacheJson(boot, text, odd);
+    std::string log;
+    CHECK(lastPowerOff(dir, log) == text);  // the cache parsed: the same trigger decoded again, no journal read
+    CHECK(log.empty());
+    std::remove(path.c_str());
+    rmdir(dir);
+}
+
 int main() {
     parsesNormalRestart();
     parsesNormalShutdown();
@@ -223,6 +255,7 @@ int main() {
     resultFitsAShortString();
     parsesHexCaseAndSpacing();
     parsesLinux72Form();
+    cacheJsonEscapesStrings();
     if (failures == 0) std::printf("power_off_test: all passed\n");
     return failures == 0 ? 0 : 1;
 }

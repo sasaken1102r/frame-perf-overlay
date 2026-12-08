@@ -50,6 +50,12 @@ std::string currentBootId();
 bool readJournal(const std::string& bootId, PonReport& report, std::string& error);
 
 /**
+ * @return power_off.json's text: the boot id, the decoded text, and the registers, trigger and type a later start
+ *         decodes again. Every string is JSON-escaped (the kernel's text goes in as it was logged).
+ */
+std::string cacheJson(const std::string& bootId, const std::string& text, const PonReport& report);
+
+/**
  * At start: the reason for this boot, read once per boot and cached in <stateDir>/power_off.json.
  * @param log one line for the journal ("" when the cached answer was used)
  * @return the text for general.last_power_off ("" if unknown)
