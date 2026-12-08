@@ -2,21 +2,22 @@
 
 ## 未リリース
 
-### Logs (finaea's PR)
+### ログ（finaea さんの PR #8）
 
-- A fourth page in the Perf tab, **Logs**, after Profiles, with four ways to keep a log of the readings. Each works on its own, and all are off by default:
-  - **Session Record** (saved as `session_logs`): detects when a game starts and logs it until it exits, a summary (`.json`) and a timeline (`.csv.gz`, once a second) in `~/.local/state/frame-perf-overlay/sessions/`, the last 10. They're written once, when the game ends. A short trip to SteamVR Home and back stays one game; a game with less than a minute of readings isn't saved. A card with the game's summary shows over the panel for 10 seconds when it ends
-  - **Direct Record**: logs from On to Off, even with the panel hidden (`saves/`). Off at every start, not saved
-  - **Direct Save**: the last 10 minutes, right now (`saves/`, the last 20 with Direct Record's files)
-  - **Crash Record** (saved as `crash_recorder`): the last 10 minutes of battery, power, temperatures, fan and throttling in a loop on disk, kept as a CSV in `crashes/` (the last 5) when the app didn't quit cleanly, with **Crash log kept (hh:mm)** on the next start (Logs page, and General with Compact off)
-- The last power-off reason: once per boot, from this boot's kernel log through the systemd journal (the older `qcom-pon` lines and Linux 7.2's `PON: … [0x..]:` lines), remembered in `power_off.json`. Shown on the Crash Record card
-- General with Compact off adds two rows, each only when there's something to show: **Power-off** (the last power-off reason) and **Crash** (a crash log kept at start). Compact General is unchanged and reads nothing extra, so the default layout looks the same
-- With Session Record off, a panel on a hand stops reading while it's faded out, as before. With it on, the readings go on while the panel is switched on (the panel is still only drawn while it's shown), so a game's log has no holes. Direct Record reads with the panel hidden too; Crash Record reads only its own readings
-- New settings keys `session_logs` and `crash_recorder`, written only when on: a settings file without them reads and saves exactly as before
-- New build dependencies: zlib (the `.csv.gz` timelines) and libsystemd (`sd_journal`, for the power-off reason). Both are on SteamOS already
-- `--dump-settings-png --preview-page logs` draws the Logs page with sample states; `--dump-png --fake-end-card` draws the end-of-session card and General's two rows
-- The new strings are in English for now
-- Tests: the session tracker, the session log (summary, timeline, files, Direct Record, end card), Crash Record's loop, the power-off decoder, the service the main loop drives, old settings files saving unchanged, and compact General staying the same
+- Perf タブの 4 つめのページ、**ログ**を足した（プロファイルのあと）: パネルが読んだ値のログを残す方法が 4 つ。それぞれ単独で使え、どれも初めはオフ:
+  - **セッション記録**（`session_logs` に保存）: ゲームが始まったのを見つけて、終わるまで記録する。要約（`.json`）と時系列（`.csv.gz`、1 秒ごと）を `~/.local/state/frame-perf-overlay/sessions/` に、最新 10 件。ゲームが終わったときに 1 回だけ書く。SteamVR ホームに行って戻るくらいなら 1 つのゲームのまま、読み取りが 1 分に満たないゲームは保存しない。ゲームが終わると、その要約のカードがパネルの前に 10 秒出る
+  - **手動記録**: オンにしてからオフにするまでを、パネルを隠していても記録する（`saves/`）。起動のたびにオフに戻り、保存しない
+  - **直前保存**: 直前の 10 分を今すぐ保存する（`saves/`。手動記録のファイルと合わせて最新 20 件）
+  - **クラッシュ記録**（`crash_recorder` に保存）: 電池・電力・温度・ファン・熱の制限の直前の 10 分を、ディスクの上でぐるぐる書き換えながら残す。アプリがきちんと終わらなかったときは CSV として `crashes/`（最新 5 件）に残し、次の起動で**クラッシュのログを保存済み（hh:mm）**と出す（ログのページと、小さく表示をオフにした「その他」）
+- 前回の電源オフの理由: 起動 1 回につき 1 回、この起動のカーネルのログから systemd のジャーナル経由で読み（古い `qcom-pon` の行と、Linux 7.2 の `PON: … [0x..]:` の行）、`power_off.json` に覚えておく。クラッシュ記録のカードに出る
+- 小さく表示をオフにした「その他」に、出すものがあるときだけ 2 行を足した: **電源オフ**（前回の電源オフの理由）と**クラッシュ**（起動時に残っていたクラッシュのログ）。小さく表示の「その他」は変わらず、何も余計に読まないので、既定のレイアウトの見た目は同じ
+- セッション記録がオフなら、手に付けたパネルは今までどおり、薄くなっている間は読むのを止める。オンなら、パネルを出している間は読み続けるので、ゲームのログに穴があかない（描くのは、見えているときだけ）。手動記録はパネルを隠していても読み、クラッシュ記録は自分の分だけを読む
+- 設定ファイルに `session_logs` と `crash_recorder` を足した（オンのときだけ書く）。どちらも無い設定ファイルは、今までとまったく同じに読み書きする
+- ビルドに使うライブラリを足した: zlib（`.csv.gz` の時系列）と libsystemd（前回の電源オフの理由を読む `sd_journal`）。どちらも SteamOS に入っている
+- `--dump-settings-png --preview-page logs` でログのページをサンプルの状態で、`--dump-png --fake-end-card` で終了時のカードと「その他」の 2 行を書き出せる
+- あとの直し: ゲームの途中でセッション記録をオンにしたら、その時刻からのセッションにする／固定した読み取り元を 1 秒に 1 回だけ読む（パネルで使っていないとき）／直前保存の整理で、記録中の手動記録を消さない／`power_off.json` の文字列を JSON としてエスケープして書く／ログまわりの表示の英語を、パネルの言語の文言の表から引く
+- 追加された画面の文言に日本語を足した
+- テストを足した: セッションの追跡、セッションのログ（要約・時系列・ファイル・手動記録・終了時のカード）、クラッシュ記録のぐるぐる書き換え、電源オフの読み取り、メインのループが動かすサービス、古い設定ファイルが保存しても変わらないこと、小さく表示の「その他」が変わらないこと
 
 ### 部屋に固定（finaea さんの PR #6）
 

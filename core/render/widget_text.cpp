@@ -97,25 +97,25 @@ const WidgetText kJapanese = {
     "なし（SteamVR ホーム）",
     "パネル負荷",
     "hide_rules.json にエラー。前のルールを使っています",
-    "Power-off",  // TODO(ja)
-    "Crash",      // TODO(ja)
+    "電源オフ",
+    "クラッシュ",
     // Logs: the end-of-session card and the last session
-    "%lld h %02lld min",                         // TODO(ja)
-    "%lld min %02lld s",                         // TODO(ja)
-    "fps avg %.1f · %.0f dropped",               // TODO(ja)
-    "Power avg %.1f W · peak %.1f W",            // TODO(ja)
-    "Battery %.0f%% to %.0f%% (%+.0f points)",   // TODO(ja)
-    "Peak ",                                     // TODO(ja)
+    "%lld 時間 %02lld 分",
+    "%lld 分 %02lld 秒",
+    "fps 平均 %.1f · 落ち %.0f",
+    "電力 平均 %.1f W · 最大 %.1f W",
+    "電池 %.0f%% → %.0f%%（%+.0f ポイント）",
+    "最高 ",
     "CPU",
     "GPU",
-    "battery",                                   // TODO(ja)
-    "Last: ",                                    // TODO(ja)
-    "Battery %.0f%% to %.0f%%",                  // TODO(ja)
-    "peak CPU %.0f °C",                          // TODO(ja)
-    "PC stream",                                 // TODO(ja)
-    "Crash log kept (%s)",                       // TODO(ja)
-    "Normal restart",                            // TODO(ja)
-    "Normal shutdown",                           // TODO(ja)
+    "電池",
+    "前回: ",
+    "電池 %.0f%% → %.0f%%",
+    "CPU 最高 %.0f °C",
+    "PC ストリーミング",
+    "クラッシュのログを保存済み（%s）",
+    "通常の再起動",
+    "通常の電源オフ",
 };
 
 const WidgetText kEnglish = {
