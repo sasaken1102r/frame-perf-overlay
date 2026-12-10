@@ -1,10 +1,12 @@
 // The metric registry: one table that says, for every metric, which widget owns it and which source
-// reads it.
+// reads it, and a second, short one for the widgets that also show metrics other widgets own (readers).
 //
 // Rules (enforced by validateRegistry(), run by the unit tests):
 // - every id is unique, and ids are stable forever: new metrics get new ids, retired ids are never reused,
 // - every metric has exactly one owner widget (no owner, or the same metric under two owners, fails),
-// - every metric names a source and a read interval.
+// - every metric names a source and a read interval,
+// - any number of widgets may read a metric besides its owner, but each declares the ids (widgetReads()):
+//   every listed id exists, and a widget never lists a metric it owns.
 #pragma once
 
 #include <cstddef>
@@ -15,8 +17,8 @@
 namespace frame_perf_overlay {
 
 /**
- * Widget types. Stable: they go into saved layouts. Numbers without a widget yet (10, 12, 13) are
- * reserved, never reused.
+ * Widget types. Stable: they go into saved layouts. Numbers without a widget yet (10, 12, 13, 20-25) are
+ * reserved, never reused (20-23: a later port of the Redux widgets keeps their numbers).
  */
 enum class WidgetType : uint8_t {
     None = 0,
@@ -30,10 +32,12 @@ enum class WidgetType : uint8_t {
     RamItems = 8,  ///< processes by memory
     Network = 9,
     General = 11,
+    Classic = 14,  ///< the 0.3.x fixed panel as one widget: owns nothing, reads what that panel read (widgetReads)
 };
 
 /** Number of WidgetType values including None and the reserved gaps (for arrays indexed by type). */
-constexpr size_t kWidgetTypeCount = 12;
+constexpr size_t kWidgetTypeCount = 15;
+static_assert(kWidgetTypeCount <= 32, "the scheduler keeps a bit per widget type in a uint32_t");
 
 /**
  * A source is one thing that gets read (a sysfs file group, a /proc file, an nl80211 query, an OpenVR call).
@@ -93,6 +97,15 @@ struct MetricDef {
     SourceId source;      ///< what reads it
     uint32_t intervalMs;  ///< how often the source reads it while needed
     WireType type;
+};
+
+/**
+ * The metrics a widget shows without owning them. The scheduler counts the widget on each listed metric's source,
+ * and its redraw signature follows them, exactly as for its own metrics.
+ */
+struct WidgetReads {
+    WidgetType reader;
+    std::vector<uint16_t> ids;
 };
 
 // Metric ids. Grouped in blocks of 100 by owner widget, only for readability.
@@ -283,6 +296,18 @@ const std::vector<LogColumn>& sessionLogColumns();
 const std::vector<MetricDef>& registry();
 
 /**
+ * The readers compiled into this build (Classic: what the 0.3.x fixed panel read).
+ * @return all entries (static storage)
+ */
+const std::vector<WidgetReads>& widgetReads();
+
+/**
+ * @param type a widget type
+ * @return the metric ids it shows without owning them (widgetReads()); empty for most widgets
+ */
+const std::vector<uint16_t>& shownBy(WidgetType type);
+
+/**
  * Looks a metric up by id.
  * @param id metric id
  * @return the entry, or nullptr if this build doesn't know the id
@@ -290,11 +315,13 @@ const std::vector<MetricDef>& registry();
 const MetricDef* findMetric(uint16_t id);
 
 /**
- * Checks a registry table against the rules at the top of this file.
+ * Checks a registry table and its readers against the rules at the top of this file.
  * @param defs the table
+ * @param reads the readers (widgetReads() for the compiled-in ones)
  * @return one English line per problem; empty if the table is valid
  */
-std::vector<std::string> validateRegistry(const std::vector<MetricDef>& defs);
+std::vector<std::string> validateRegistry(const std::vector<MetricDef>& defs,
+                                          const std::vector<WidgetReads>& reads = {});
 
 /**
  * @param type a widget type

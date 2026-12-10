@@ -1,5 +1,6 @@
 #include "metric_registry.h"
 
+#include <algorithm>
 #include <map>
 #include <set>
 
@@ -205,6 +206,30 @@ const std::vector<MetricDef> kRegistry = {
     {metric::kCrashLogNote, "general.crash_log_note", "", W::General, S::SessionLog, kSessionLogMs, T::ShortString},
 };
 
+// Classic draws the 0.3.x fixed panel, so it reads exactly what that panel read: frame timing (and the GPU load
+// in its Frame row's heading), CPU, GPU clock, memory, the temperatures it showed, throttle, fan, power, battery,
+// the combined link, the controllers and the clock. Never uptime, the panel's own cost, the scene app or processes
+const std::vector<WidgetReads> kReads = {
+    {W::Classic,
+     {
+         // Frame row
+         metric::kFrameAppFps, metric::kFrameDisplayHz, metric::kFrameGpuMs, metric::kFrameCpuMs,
+         metric::kFrameReprojectedPct, metric::kFrameDropped, metric::kFrameThrottled, metric::kGpuBusyPct,
+         // Power row (Rails: the measured rails under vph, not 0.3.x's all-channel sum that counted vph twice)
+         metric::kPowerVphW, metric::kPowerRailsW, metric::kFanRpm,
+         // Temp row
+         metric::kTempCpuC, metric::kTempGpuC, metric::kTempBatteryC, metric::kTempDisplayC, metric::kTempExhaustC,
+         metric::kTempHeatsinkC, metric::kThrottleCpu, metric::kThrottleGpu,
+         // Text rows: CPU / GPU clocks, the link, battery + controllers + memory, the clock
+         metric::kCpuUsagePct, metric::kCpuMaxCorePct, metric::kCpuFastestClockMhz, metric::kGpuClockMhz,
+         metric::kNetInterfaceUp, metric::kNetConnected, metric::kNetHomeWifi, metric::kNetSignalDbm,
+         metric::kNetRxMbps, metric::kNetTxMbps, metric::kNetTxLinkMbps, metric::kNetRxLinkMbps,
+         metric::kBatteryPct, metric::kBatteryStatus, metric::kBatteryChargerOnline, metric::kCtrlLeftPct,
+         metric::kCtrlLeftCharging, metric::kCtrlRightPct, metric::kCtrlRightCharging, metric::kRamUsedGib,
+         metric::kRamTotalGib, metric::kClock,
+     }},
+};
+
 using K = LogKind;
 
 // What a session log keeps. Gauges get a histogram (bins span the plausible range; the ends catch the rest).
@@ -260,6 +285,18 @@ const std::vector<LogColumn>& sessionLogColumns() {
     return kLogColumns;
 }
 
+const std::vector<WidgetReads>& widgetReads() {
+    return kReads;
+}
+
+const std::vector<uint16_t>& shownBy(WidgetType type) {
+    static const std::vector<uint16_t> kNone;
+    for (const WidgetReads& r : kReads) {
+        if (r.reader == type) return r.ids;
+    }
+    return kNone;
+}
+
 const MetricDef* findMetric(uint16_t id) {
     // Built once: id -> index. The registry is small, but this is called per value set.
     static const std::map<uint16_t, size_t> index = [] {
@@ -271,7 +308,7 @@ const MetricDef* findMetric(uint16_t id) {
     return it == index.end() ? nullptr : &kRegistry[it->second];
 }
 
-std::vector<std::string> validateRegistry(const std::vector<MetricDef>& defs) {
+std::vector<std::string> validateRegistry(const std::vector<MetricDef>& defs, const std::vector<WidgetReads>& reads) {
     std::vector<std::string> problems;
     std::set<uint16_t> ids;
     std::map<std::string, WidgetType> owners;  // metric name -> first owner seen
@@ -300,6 +337,26 @@ std::vector<std::string> validateRegistry(const std::vector<MetricDef>& defs) {
         if (d.intervalMs == 0) problems.push_back(label + ": has no read interval");
         if (d.unit == nullptr) problems.push_back(label + ": unit is null (use \"\" for none)");
     }
+    // Readers: a valid widget, listed once, reading ids that exist and that another widget owns
+    std::set<WidgetType> readers;
+    for (const WidgetReads& r : reads) {
+        const std::string who = std::string("reader ") + widgetName(r.reader);
+        if (r.reader == WidgetType::None || static_cast<size_t>(r.reader) >= kWidgetTypeCount) {
+            problems.push_back(who + ": not a widget type");
+        }
+        if (!readers.insert(r.reader).second) problems.push_back(who + ": listed more than once");
+        std::set<uint16_t> listed;
+        for (const uint16_t id : r.ids) {
+            const std::string label = who + ", metric " + std::to_string(id);
+            if (!listed.insert(id).second) problems.push_back(label + ": listed more than once");
+            const auto def = std::find_if(defs.begin(), defs.end(), [id](const MetricDef& d) { return d.id == id; });
+            if (def == defs.end()) {
+                problems.push_back(label + ": no such metric");
+            } else if (def->owner == r.reader) {
+                problems.push_back(label + ": reads a metric it owns");
+            }
+        }
+    }
     return problems;
 }
 
@@ -316,6 +373,7 @@ const char* widgetName(WidgetType type) {
         case WidgetType::RamItems: return "RAM items";
         case WidgetType::Network: return "Network";
         case WidgetType::General: return "General";
+        case WidgetType::Classic: return "Classic";
     }
     return "unknown";
 }

@@ -2,6 +2,7 @@
 #include "metric_registry.h"
 #include "metric_store.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <string>
@@ -29,7 +30,7 @@ bool hasProblem(const std::vector<std::string>& problems, const std::string& nee
 }
 
 void testCompiledRegistry() {
-    const std::vector<std::string> problems = validateRegistry(registry());
+    const std::vector<std::string> problems = validateRegistry(registry(), widgetReads());
     for (const std::string& p : problems) std::printf("registry problem: %s\n", p.c_str());
     CHECK(problems.empty());
 }
@@ -53,6 +54,48 @@ void testBadTable() {
     CHECK(hasProblem(problems, "two owners"));
     CHECK(hasProblem(problems, "no source"));
     CHECK(hasProblem(problems, "no read interval"));
+}
+
+// Readers: one owner per metric, any number of declared readers. Classic owns nothing and reads exactly what the
+// 0.3.x panel read
+void testReaders() {
+    using W = WidgetType;
+    using S = SourceId;
+    CHECK(shownBy(W::Frame).empty() && shownBy(W::General).empty() && shownBy(W::None).empty());
+    const std::vector<uint16_t>& classic = shownBy(W::Classic);
+    CHECK(!classic.empty());
+    std::vector<S> sources;
+    for (const uint16_t id : classic) {
+        const MetricDef* d = findMetric(id);
+        CHECK(d != nullptr);
+        if (d == nullptr) continue;
+        CHECK(d->owner != W::Classic);
+        if (std::find(sources.begin(), sources.end(), d->source) == sources.end()) sources.push_back(d->source);
+    }
+    for (const MetricDef& d : registry()) CHECK(d.owner != W::Classic);
+    const std::vector<S> expected = {S::FrameTiming, S::CpuLoad,  S::CpuClock, S::GpuClock, S::Ram,
+                                     S::Temps,       S::BoardTemps, S::Throttle, S::Fan,      S::Power,
+                                     S::Battery,     S::Network,  S::Controllers, S::Clock};
+    CHECK(sources.size() == expected.size());
+    for (const S s : expected) CHECK(std::find(sources.begin(), sources.end(), s) != sources.end());
+    for (const S s : {S::Uptime, S::SelfCost, S::SceneApp, S::Processes, S::SessionLog}) {
+        CHECK(std::find(sources.begin(), sources.end(), s) == sources.end());
+    }
+    // the power row's second figure is the measured rails, not the retired all-channel sum (401)
+    CHECK(std::find(classic.begin(), classic.end(), metric::kPowerRailsW) != classic.end());
+    CHECK(std::find(classic.begin(), classic.end(), uint16_t {401}) == classic.end());
+
+    // Bad reader tables
+    const std::vector<MetricDef> defs = {
+        {1, "a.cpu", "", W::Cpu, S::CpuLoad, 500, WireType::F32},
+        {2, "a.power", "", W::Power, S::Power, 500, WireType::F32},
+    };
+    CHECK(validateRegistry(defs, {{W::Classic, {1, 2}}}).empty());
+    CHECK(hasProblem(validateRegistry(defs, {{W::Classic, {1, 3}}}), "no such metric"));
+    CHECK(hasProblem(validateRegistry(defs, {{W::Cpu, {1, 2}}}), "reads a metric it owns"));
+    CHECK(hasProblem(validateRegistry(defs, {{W::Classic, {1, 1}}}), "listed more than once"));
+    CHECK(hasProblem(validateRegistry(defs, {{W::Classic, {1}}, {W::Classic, {2}}}), "listed more than once"));
+    CHECK(hasProblem(validateRegistry(defs, {{W::None, {1}}}), "not a widget type"));
 }
 
 void testFindMetric() {
@@ -103,6 +146,7 @@ void testStore() {
 int main() {
     testCompiledRegistry();
     testBadTable();
+    testReaders();
     testFindMetric();
     testStore();
     if (failures) std::printf("%d check(s) failed\n", failures);

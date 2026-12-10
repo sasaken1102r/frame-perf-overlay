@@ -1,5 +1,5 @@
-// Demand-driven reading. A source is read only when it's needed (an enabled widget owns a metric from it)
-// AND someone is looking. Nothing else ever starts a read.
+// Demand-driven reading. A source is read only when it's needed (an enabled widget owns a metric from it, or
+// declares that it reads one: widgetReads) AND someone is looking. Nothing else ever starts a read.
 #pragma once
 
 #include "metric_registry.h"
@@ -48,10 +48,13 @@ public:
      */
     using ReadFn = std::function<void(double now, bool resumed)>;
 
-    /** Uses the compiled-in registry. */
+    /** Uses the compiled-in registry and readers. */
     Scheduler();
-    /** @param defs registry table to use instead (tests) */
-    explicit Scheduler(const std::vector<MetricDef>& defs);
+    /**
+     * @param defs registry table to use instead (tests)
+     * @param reads its readers (widgets showing metrics they don't own); none by default
+     */
+    explicit Scheduler(const std::vector<MetricDef>& defs, const std::vector<WidgetReads>& reads = {});
 
     /**
      * Registers the reader for a source. A source with metrics but no reader is counted, never read.
@@ -141,7 +144,7 @@ private:
         bool perUpdate = false;     ///< a metric of it is read every update (kPerUpdateMs): setUpdateInterval moves it
         bool pinnedOnly = false;    ///< active only because it's pinned: read at most once a second
         ReadFn read;
-        /** Widgets owning at least one metric from this source (bit per WidgetType). */
+        /** Widgets owning or reading at least one metric from this source (bit per WidgetType). */
         uint32_t ownerMask = 0;
     };
 

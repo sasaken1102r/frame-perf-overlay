@@ -28,6 +28,7 @@ bool readsDeltas(size_t index) {
 }
 
 static_assert(kSourceCount <= 32, "pinnedMask_ has a bit per source");
+static_assert(kWidgetTypeCount <= 32, "ownerMask has a bit per widget type");
 
 /**
  * @return true if only a full (non-compact) card shows the source's metrics: General's Uptime, App, HUD cost,
@@ -44,9 +45,9 @@ bool validSource(SourceId source) {
 
 }  // namespace
 
-Scheduler::Scheduler() : Scheduler(registry()) {}
+Scheduler::Scheduler() : Scheduler(registry(), widgetReads()) {}
 
-Scheduler::Scheduler(const std::vector<MetricDef>& defs) {
+Scheduler::Scheduler(const std::vector<MetricDef>& defs, const std::vector<WidgetReads>& reads) {
     for (const MetricDef& d : defs) {
         if (!validSource(d.source) || d.intervalMs == 0) continue;
         SourceState& s = sources_[indexOf(d.source)];
@@ -54,6 +55,15 @@ Scheduler::Scheduler(const std::vector<MetricDef>& defs) {
         if (s.interval == 0.0 || sec < s.interval) s.interval = sec;
         if (d.intervalMs == kPerUpdateMs) s.perUpdate = true;
         if (static_cast<size_t>(d.owner) < kWidgetTypeCount) s.ownerMask |= 1u << static_cast<unsigned>(d.owner);
+    }
+    // A reader counts on the source of each metric it lists, like an owner (its intervals are the owner's)
+    for (const WidgetReads& r : reads) {
+        if (static_cast<size_t>(r.reader) >= kWidgetTypeCount) continue;
+        for (const uint16_t id : r.ids) {
+            const auto d = std::find_if(defs.begin(), defs.end(), [id](const MetricDef& m) { return m.id == id; });
+            if (d == defs.end() || !validSource(d->source) || d->intervalMs == 0) continue;
+            sources_[indexOf(d->source)].ownerMask |= 1u << static_cast<unsigned>(r.reader);
+        }
     }
 }
 

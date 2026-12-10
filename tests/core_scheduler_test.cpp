@@ -494,9 +494,9 @@ void testCompactGeneralReadsNothingExtra() {
     }
 }
 
-// (e) the default layout's General is compact, so the real registry's full-card-only sources are idle
-void testDefaultLayoutGeneralIsCompact() {
-    const Layout layout = defaultLayout();
+// (e) the cards layout's General is compact, so the real registry's full-card-only sources are idle
+void testCardLayoutGeneralIsCompact() {
+    const Layout layout = cardLayout();
     const std::vector<W> widgets = enabledWidgets(layout);
     const std::vector<bool> compact = enabledCompact(layout);
     CHECK(compact.size() == widgets.size());
@@ -523,6 +523,98 @@ void testDefaultLayoutGeneralIsCompact() {
     // the one-argument form (everything full) would have counted them
     sched.setEnabledWidgets(widgets);
     CHECK(sched.refCount(S::Uptime) > 0);
+}
+
+// A declared reader counts on its metrics' sources like an owner; without the reads table it counts on nothing
+void testReaderCounts() {
+    const std::vector<WidgetReads> reads = {{W::Classic, {1, 4}}};  // cpu.a (CpuLoad), ram.used (Ram)
+    Scheduler sched {kDefs, reads};
+    DemandInputs d;
+    d.editorOpen = true;
+    sched.setDemand(d);
+    sched.setEnabledWidgets({W::Classic});
+    CHECK(sched.refCount(S::CpuLoad) == 1 && sched.refCount(S::Ram) == 1 && sched.refCount(S::GpuClock) == 0);
+    sched.setEnabledWidgets({W::Classic, W::Cpu});  // reader + owner: one reference each
+    CHECK(sched.refCount(S::CpuLoad) == 2);
+
+    Scheduler plain {kDefs};
+    plain.setDemand(d);
+    plain.setEnabledWidgets({W::Classic});
+    CHECK(plain.refCount(S::CpuLoad) == 0 && plain.refCount(S::Ram) == 0);
+}
+
+/** The compiled-in registry with a counting reader on every source. */
+struct AllSources {
+    Scheduler sched;
+    std::vector<int> reads = std::vector<int>(kSourceCount, 0);
+    AllSources() {
+        for (size_t k = 1; k < kSourceCount; ++k) {
+            sched.addSource(static_cast<S>(k), [this, k](double, bool) { ++reads[k]; });
+        }
+    }
+};
+
+// Classic alone (the default layout) reads exactly the 0.3.x panel's 14 sources, and nothing while nobody looks
+void testClassicSources() {
+    const std::vector<S> expected = {S::FrameTiming, S::CpuLoad,    S::CpuClock, S::GpuClock, S::Ram,
+                                     S::Temps,       S::BoardTemps, S::Throttle, S::Fan,      S::Power,
+                                     S::Battery,     S::Network,    S::Controllers, S::Clock};
+    const auto isExpected = [&](size_t k) {
+        for (const S s : expected) {
+            if (static_cast<size_t>(s) == k) return true;
+        }
+        return false;
+    };
+    AllSources a;
+    const Layout layout = defaultLayout();
+    a.sched.setEnabledWidgets(enabledWidgets(layout), enabledCompact(layout));
+    // nobody looking: no references, no reads
+    for (double t = 0.0; t < 20.0; t += 0.25) a.sched.runDue(t);
+    for (size_t k = 1; k < kSourceCount; ++k) {
+        CHECK(a.sched.refCount(static_cast<S>(k)) == 0);
+        CHECK(a.reads[k] == 0);
+    }
+    // looking (HUD shown, headset in use): exactly the 14, one reference each
+    DemandInputs look;
+    look.hudShown = true;
+    look.hmdInUse = true;
+    a.sched.setDemand(look);
+    for (double t = 20.0; t < 40.0; t += 0.25) a.sched.runDue(t);
+    for (size_t k = 1; k < kSourceCount; ++k) {
+        const uint32_t refs = a.sched.refCount(static_cast<S>(k));
+        if (isExpected(k)) {
+            CHECK(refs == 1);
+            CHECK(a.reads[k] > 0);
+        } else {
+            if (refs != 0 || a.reads[k] != 0) std::printf("Classic reads %s\n", sourceName(static_cast<S>(k)));
+            CHECK(refs == 0);
+            CHECK(a.reads[k] == 0);
+        }
+    }
+    // HUD shown but the headset off-head: nothing more is read
+    const std::vector<int> before = a.reads;
+    DemandInputs offHead;
+    offHead.hudShown = true;
+    a.sched.setDemand(offHead);
+    for (double t = 40.0; t < 60.0; t += 0.25) a.sched.runDue(t);
+    CHECK(a.reads == before);
+}
+
+// Classic next to a compact General: the full-card-only sources stay idle; a full General reads them
+void testClassicWithGeneral() {
+    Scheduler sched;
+    DemandInputs d;
+    d.editorOpen = true;
+    sched.setDemand(d);
+    sched.setEnabledWidgets({W::Classic, W::General}, {false, true});
+    CHECK(sched.refCount(S::Clock) == 2 && sched.refCount(S::Controllers) == 2);
+    for (const S s : {S::Uptime, S::SelfCost, S::SceneApp, S::SessionLog, S::Processes}) CHECK(sched.refCount(s) == 0);
+    sched.setEnabledWidgets({W::Classic, W::General}, {false, false});
+    for (const S s : {S::Uptime, S::SelfCost, S::SceneApp, S::SessionLog}) CHECK(sched.refCount(s) == 1);
+    // enabledCompact never calls Classic compact, whatever its flag says
+    Layout layout = defaultLayout();
+    layout.columns[0].widgets[0].compact = true;
+    CHECK(enabledCompact(layout) == std::vector<bool> {false});
 }
 
 // The quick refill read doesn't move the cadence: the reads after it stay on the grid of the first one
@@ -744,7 +836,10 @@ int main() {
     testResumeRefillProcessesAndSelfCost();
     testRequestRead();
     testCompactGeneralReadsNothingExtra();
-    testDefaultLayoutGeneralIsCompact();
+    testCardLayoutGeneralIsCompact();
+    testReaderCounts();
+    testClassicSources();
+    testClassicWithGeneral();
     testResumeRefillKeepsGrid();
     testRecomputeCount();
     testPinnedSource();
