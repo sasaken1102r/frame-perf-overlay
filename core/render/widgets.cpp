@@ -54,6 +54,18 @@ constexpr int kTempSpots = 11;
 constexpr int kTempFullH = kGraphCardH + (kTempSpots + 2) / 3 * static_cast<int>(kLineH) + 8;
 // Process lists: a heading, then one row per process
 constexpr double kListTop = 26;
+// Classic: the 0.3.x fixed panel, relative to its card. That panel's first card sat at (8, 8), where a lone column's
+// card sits now: three graph-row cards (92 px rows + 18 px gaps), then one text card of 26 px lines
+constexpr double kClassicRowStep = 110;
+constexpr double kClassicTextY = 3 * kClassicRowStep;  // the text card's top (330)
+constexpr double kClassicLineH = 26;
+constexpr double kClassicLeftW = 188;  // the number column: the Frame row's GPU % ends 4 px before it
+constexpr int kClassicTextRows = 3;    // CPU / GPU clocks, the link, battery + controllers + memory; + the clock
+constexpr int kClassicNoClockH = static_cast<int>(kClassicTextY + kClassicTextRows * kClassicLineH) + 10;  // 418
+constexpr int kClassicH = kClassicNoClockH + static_cast<int>(kClassicLineH);                              // 444
+// The thermal frame: 0.3.x drew it round the whole panel at (2, 2), 4 px wide, i.e. 6 px outside this card
+constexpr double kClassicFrameOut = 6;
+constexpr int kClassicBleed = 8;  // how far it reaches outside the card (6 + half the line)
 
 /** Value state. */
 enum class Level { Normal, Warn, Crit };
@@ -462,6 +474,7 @@ const char* titleOf(const WidgetInstance& w, const WidgetText& t) {
         case WidgetType::RamItems: return t.ramItems;
         case WidgetType::Network: return t.network;
         case WidgetType::General: return t.general;
+        case WidgetType::Classic: return t.classic;
         case WidgetType::None: break;
     }
     return "";
@@ -1141,10 +1154,271 @@ void drawProcessList(const Pen& pen, double x, double y, const WidgetInstance& w
     }
 }
 
+
+// ---- Classic: the 0.3.x fixed panel's four row functions (panel.cpp), reading the store ----
+
+/** "HH:MM" or "h:MM AM" from "YYYY-MM-DD HH:MM:SS" (0.3.x's clock line showed the time only). */
+std::string classicClockText(const std::string& stamp, int format) {
+    if (stamp.size() < 16) return "--:--";
+    const int hour = std::atoi(stamp.substr(11, 2).c_str());
+    const std::string minute = stamp.substr(14, 2);
+    char buffer[16];
+    if (format == 12) {
+        std::snprintf(buffer, sizeof(buffer), "%d:%s %s", hour % 12 != 0 ? hour % 12 : 12, minute.c_str(),
+                      hour < 12 ? "AM" : "PM");
+    } else {
+        std::snprintf(buffer, sizeof(buffer), "%02d:%s", hour, minute.c_str());
+    }
+    return buffer;
+}
+
+/** The Frame row: app fps leads, GPU / CPU ms below; GPU load in the heading and filled behind the graph. */
+void drawClassicFrameRow(const Pen& pen, double x, double y, const WidgetContext& ctx, const WidgetHistory& h) {
+    const Thresholds& th = ctx.thresholds;
+    const WidgetText& t = texts(ctx);
+    const double cx = x + kInX;
+    const double top = y + kTop;
+    const double gpuPct = f(ctx, kGpuBusyPct);
+    const double pctRight = cx + kClassicLeftW - 4;
+    const double pctWidth = pen.text(pctRight, top + 17, num(gpuPct, 0) + "%", 17,
+                                     colorOf(levelOf(gpuPct, th.gpuWarnPct, th.gpuCritPct)), true, true);
+    pen.text(pctRight - pctWidth - 4, top + 17, "GPU", 14, kGpu, false, true);
+
+    const bool valid = ok(ctx, kFrameAppFps);
+    const double hz = f(ctx, kFrameDisplayHz);
+    if (!valid) {
+        drawBigValue(pen, cx, top + 52, "--", "fps", kTextMuted);
+        pen.text(cx, top + 72, reasonOf(ctx, kFrameAppFps) == Reason::NoSteamVr ? t.noSteamVr : t.waiting, 15,
+                 kTextMuted);
+    } else {
+        const double fps = f(ctx, kFrameAppFps);
+        const double targetMs = hz > 0 ? 1000.0 / hz : std::nan("");
+        const Level fpsLevel = hz > 0 ? levelOf(fps, hz * th.fpsWarnRatio, hz * th.fpsCritRatio, true) : Level::Normal;
+        pen.dot(cx + 4, top + 42, kAccent);
+        const double bigWidth = drawBigValue(pen, cx + 14, top + 52, num(fps, 0), "fps", colorOf(fpsLevel));
+        if (hz > 0) pen.text(cx + 14 + bigWidth + 6, top + 52, "/ " + num(hz, 0) + "Hz", 14, kTextMuted);
+        const auto msLevel = [&](double ms) {
+            return levelOf(ms, targetMs * th.frameWarnRatio, targetMs * th.frameCritRatio);
+        };
+        const double gpuMs = f(ctx, kFrameGpuMs);
+        const double cpuMs = f(ctx, kFrameCpuMs);
+        double lx = cx + 14;
+        lx += pen.text(lx, top + 72, "GPU " + num(gpuMs, 1), 15, colorOf(msLevel(gpuMs), kTextMuted));
+        lx += pen.text(lx, top + 72, "  CPU " + num(cpuMs, 1), 15, colorOf(msLevel(cpuMs), kTextMuted));
+        pen.text(lx, top + 72, " ms", 13, kTextMuted);
+        const double reproj = f(ctx, kFrameReprojectedPct);
+        const int64_t dropped = i(ctx, kFrameDropped);
+        const Level reprojLevel = worse(levelOf(reproj, th.reprojWarnPct, th.reprojCritPct),
+                                        dropped > 0 ? Level::Warn : Level::Normal);
+        pen.text(cx + 14, top + 90, std::string(t.reproj) + num(reproj, 0) + "%  " + t.cDropped + std::to_string(dropped),
+                 15, colorOf(reprojLevel, kTextMuted));
+    }
+
+    // 0 fps to 25% above the refresh rate; the GPU load (0-100%) filled faintly behind
+    const double scaleHz = hz > 0 ? hz : 90.0;
+    const double maxV = std::ceil(std::fmax(scaleHz, h.a.maxValue()) * 1.25 / 10.0) * 10.0;
+    const GraphArea area = graphArea(x, y, 0.0, maxV, ctx);
+    drawGraphLabel(pen, area, num(maxV, 0) + "fps");
+    GraphArea pctArea = area;
+    pctArea.minV = 0.0;
+    pctArea.maxV = 100.0;
+    drawSeriesFill(pen, pctArea, h.b, kGpu, kGpuFillAlpha);
+    drawGuide(pen, area, scaleHz, kTextMuted);
+    drawSeries(pen, area, h.a, kAccent);
+    const int64_t throttled = i(ctx, kFrameThrottled);
+    if (valid && throttled > 0) {
+        drawBadge(pen, area.x + area.w - 4, area.y + 4, throttleBadgeText(t, scaleHz, static_cast<int>(throttled)),
+                  kWarn);
+    }
+}
+
+/** The Power row: vph W, the measured rails' total, the fan. */
+void drawClassicPowerRow(const Pen& pen, double x, double y, const WidgetContext& ctx, const WidgetHistory& h) {
+    const Thresholds& th = ctx.thresholds;
+    const WidgetText& t = texts(ctx);
+    const double cx = x + kInX;
+    const double top = y + kTop;
+    const double vph = f(ctx, kPowerVphW);
+    pen.dot(cx + 4, top + 42, kAccent);
+    drawBigValue(pen, cx + 14, top + 52, num(vph, 2), "W", colorOf(levelOf(vph, th.powerWarnW, th.powerCritW)));
+    pen.text(cx + 14, top + 72, std::string(t.rails) + num(f(ctx, kPowerRailsW), 1) + "W", 15, kTextMuted);
+    pen.text(cx + 14, top + 90, std::string(t.fan) + grouped(f(ctx, kFanRpm)) + "rpm", 15, kTextMuted);
+
+    const double maxData = h.c.maxValue();
+    const double maxV = std::isnan(maxData) ? 5.0 : std::max(2.0, std::ceil(maxData * 1.2));
+    const GraphArea area = graphArea(x, y, 0.0, maxV, ctx);
+    drawGraphLabel(pen, area, num(maxV, 0) + "W");
+    drawGuide(pen, area, th.powerWarnW, kWarn);
+    drawGuide(pen, area, th.powerCritW, kDanger);
+    drawSeries(pen, area, h.c, kAccent);
+}
+
+/** The Temp row: CPU big, GPU and battery, then display / exhaust / heatsink; the thermal-limit badge. */
+void drawClassicTempRow(const Pen& pen, double x, double y, const WidgetContext& ctx, const WidgetHistory& h) {
+    const Thresholds& th = ctx.thresholds;
+    const WidgetText& t = texts(ctx);
+    const double cx = x + kInX;
+    const double top = y + kTop;
+    const double cpu = f(ctx, kTempCpuC);
+    const double gpu = f(ctx, kTempGpuC);
+    pen.dot(cx + 4, top + 42, kAccent);
+    drawBigValue(pen, cx + 14, top + 52, num(cpu, 0), t.cpuTempUnit, colorOf(levelOf(cpu, th.tempWarnC, th.tempCritC)));
+    pen.dot(cx + 4, top + 67, kGpu);
+    const double gpuWidth = pen.text(cx + 14, top + 72, "GPU " + num(gpu, 0) + t.celsius, 15,
+                                     colorOf(levelOf(gpu, th.tempWarnC, th.tempCritC)));
+    pen.text(cx + 14 + gpuWidth + 10, top + 72, std::string(t.cBattTemp) + num(f(ctx, kTempBatteryC), 0) + t.celsius,
+             15, kTextMuted);
+    pen.text(cx + 14, top + 90,
+             std::string(t.cDisplay) + num(f(ctx, kTempDisplayC), 0) + "  " + t.cExhaust + num(f(ctx, kTempExhaustC), 0) +
+                 "  " + t.cHeatsink + num(f(ctx, kTempHeatsinkC), 0) + t.celsius,
+             14, kTextMuted);
+
+    const double dataMin = std::fmin(h.d.minValue(), h.e.minValue());
+    const double dataMax = std::fmax(h.d.maxValue(), h.e.maxValue());
+    const double minV = std::isnan(dataMin) ? 30.0 : std::min(30.0, std::floor(dataMin / 5.0) * 5.0 - 5.0);
+    const double maxV = std::isnan(dataMax) ? th.tempCritC + 5.0 : std::max(th.tempCritC + 5.0, dataMax + 5.0);
+    const GraphArea area = graphArea(x, y, minV, maxV, ctx);
+    drawGraphLabel(pen, area, num(maxV, 0) + t.celsius);
+    drawGuide(pen, area, th.tempWarnC, kWarn);
+    drawGuide(pen, area, th.tempCritC, kDanger);
+    drawSeries(pen, area, h.e, kGpu);
+    drawSeries(pen, area, h.d, kAccent);
+
+    const bool cpuThrottle = i(ctx, kThrottleCpu) != 0;
+    const bool gpuThrottle = i(ctx, kThrottleGpu) != 0;
+    if (cpuThrottle || gpuThrottle) {
+        const std::string which = cpuThrottle && gpuThrottle ? t.cpuAndGpu : (cpuThrottle ? "CPU" : "GPU");
+        drawBadge(pen, area.x + area.w - 4, area.y + 4, std::string(t.thermalLimit) + which, kDanger);
+    }
+}
+
+/** "L 80%" and the charging bolt (0.3.x's controller battery). @return width */
+double drawClassicController(const Pen& pen, double x, double y, const char* label, uint16_t pctId,
+                             uint16_t chargingId, const WidgetContext& ctx) {
+    const double start = x;
+    x += pen.text(x, y, label, 15, kTextMuted);
+    if (!ok(ctx, pctId)) return x - start + pen.text(x, y, "--", 15, kTextMuted);
+    const double pct = f(ctx, pctId);
+    const Thresholds& th = ctx.thresholds;
+    x += pen.text(x, y, num(pct, 0) + "%", 16, colorOf(levelOf(pct, th.controllerWarnPct, th.controllerCritPct, true)),
+                  true);
+    if (i(ctx, chargingId) != 0) x += 2 + drawBolt(pen, x + 2, y, kWarn);
+    return x - start;
+}
+
+/** The text card: CPU / GPU clocks, the link, battery + controllers + memory, and the clock (unless it's off). */
+void drawClassicTextRows(const Pen& pen, double x, double y, const WidgetContext& ctx) {
+    const Thresholds& th = ctx.thresholds;
+    const WidgetText& t = texts(ctx);
+    const double left = x + kInX;
+    const double right = x + kInR;
+    const double top = y + kTop;
+    const double y1 = top + 19;
+    const double y2 = top + kClassicLineH + 19;
+    const double y3 = top + 2 * kClassicLineH + 19;
+
+    // 1: CPU usage (the busiest core) and the fastest cluster's clock, GPU clock
+    double lx = left;
+    lx += pen.text(lx, y1, "CPU ", 16, kTextMuted);
+    lx += pen.text(lx, y1, num(f(ctx, kCpuUsagePct), 0) + "%", 17, kText, true);
+    lx += pen.text(lx, y1, t.maxCoreOpen, 15, kTextMuted);
+    const double maxCore = f(ctx, kCpuMaxCorePct);
+    lx += pen.text(lx, y1, num(maxCore, 0) + "%", 15, colorOf(levelOf(maxCore, th.cpuWarnPct, th.cpuCritPct)));
+    lx += pen.text(lx, y1, t.maxCoreClose, 15, kTextMuted);
+    lx += pen.text(lx + 4, y1, num(f(ctx, kCpuFastestClockMhz) / 1000.0, 2) + "GHz", 16, kText) + 4;
+    lx += 14;
+    lx += pen.text(lx, y1, "GPU ", 16, kTextMuted);
+    pen.text(lx, y1, num(f(ctx, kGpuClockMhz), 0) + "MHz", 16, kText);
+
+    // 2: the link: "Link" while the dongle has a peer, otherwise home Wi-Fi
+    lx = left;
+    const bool up = i(ctx, kNetInterfaceUp) != 0;
+    const bool connected = up && i(ctx, kNetConnected) != 0;
+    const bool direct = connected && i(ctx, kNetHomeWifi) == 0;
+    lx += pen.text(lx, y2, direct ? t.cDirect : t.linkHome, 16, kTextMuted);
+    lx += 4;
+    if (!connected) {
+        lx += drawWifiIcon(pen, lx, y2, 0, kTextMuted, true);
+        pen.text(lx + 6, y2, t.notConnected, 16, kTextMuted);
+    } else {
+        const double dbm = f(ctx, kNetSignalDbm);
+        const Level signalLevel = levelOf(dbm, th.wifiWarnDbm, th.wifiCritDbm, true);
+        lx += drawWifiIcon(pen, lx, y2, wifiBars(dbm, th), colorOf(signalLevel), false);
+        lx += 8;
+        const double down = f(ctx, kNetRxMbps);
+        lx += pen.text(lx, y2, "↓", 15, kTextMuted);
+        lx += pen.text(lx, y2, num(down, std::isnan(down) || down >= 100 ? 0 : 1), 17, kText, true);
+        lx += pen.text(lx, y2, " ↑" + num(f(ctx, kNetTxMbps), 1) + " Mbps", 14, kTextMuted);
+        lx += 12;
+        pen.text(lx, y2, std::string(t.cRate) + num(f(ctx, kNetTxLinkMbps), 0) + "/" + num(f(ctx, kNetRxLinkMbps), 0),
+                 14, kTextMuted);
+        std::string signal = std::isnan(dbm) ? "--" : num(std::fabs(dbm), 0);
+        if (!std::isnan(dbm) && dbm < 0) signal = "−" + signal;
+        pen.text(right, y2, signal + "dBm", 13, colorOf(signalLevel, kTextMuted), false, true);
+    }
+
+    // 3: the headset's battery, the controllers, memory (right-aligned)
+    lx = left;
+    lx += pen.text(lx, y3, t.cBattery, 16, kTextMuted);
+    const double battery = f(ctx, kBatteryPct);
+    lx += pen.text(lx, y3, num(battery, 0) + "%", 17,
+                   colorOf(levelOf(battery, th.batteryWarnPct, th.batteryCritPct, true)), true);
+    lx += 6;
+    lx += pen.text(lx, y3, statusText(ctx), 15, kTextMuted);
+    lx += 16;
+    if (!ok(ctx, kCtrlLeftPct) && !ok(ctx, kCtrlRightPct)) {
+        pen.text(lx, y3, t.cNoControllers, 15, kTextMuted);
+    } else {
+        lx += drawClassicController(pen, lx, y3, t.left, kCtrlLeftPct, kCtrlLeftCharging, ctx);
+        lx += 10;
+        drawClassicController(pen, lx, y3, t.right, kCtrlRightPct, kCtrlRightCharging, ctx);
+    }
+    const double memWidth = pen.text(right, y3, num(f(ctx, kRamUsedGib), 1) + "/" + num(f(ctx, kRamTotalGib), 0) + "GB",
+                                     15, kText, false, true);
+    pen.text(right - memWidth - 4, y3, t.cMemory, 15, kTextMuted, false, true);
+
+    // 4: the clock (the headset's local time, time only)
+    if (ctx.clockFormat != 0) {
+        const double y4 = top + kClassicTextRows * kClassicLineH + 19;
+        pen.text(left, y4, t.cClock, 16, kTextMuted);
+        pen.text(right, y4, classicClockText(text(ctx, kClock), ctx.clockFormat), 21, kText, true, true);
+    }
+}
+
+void drawClassic(const Pen& pen, double x, double y, const WidgetInstance& w, const WidgetContext& ctx,
+                 const WidgetHistory& h) {
+    if (i(ctx, kThrottleCpu) != 0 || i(ctx, kThrottleGpu) != 0) {
+        // While anything is thermally limited, a red frame round the whole panel (outside this card, like 0.3.x)
+        cairo_save(pen.cr);
+        pen.color(kDanger);
+        cairo_set_line_width(pen.cr, 4.0);
+        pen.roundedRect(x - kClassicFrameOut, y - kClassicFrameOut, kCardW + 2 * kClassicFrameOut,
+                        widgetHeight(w, &ctx) + 2 * kClassicFrameOut, 15);
+        cairo_stroke(pen.cr);
+        cairo_restore(pen.cr);
+    }
+    drawClassicFrameRow(pen, x, y, ctx, h);
+    drawClassicPowerRow(pen, x, y + kClassicRowStep, ctx, h);
+    drawClassicTempRow(pen, x, y + 2 * kClassicRowStep, ctx, h);
+    drawClassicTextRows(pen, x, y + kClassicTextY, ctx);
+}
+
+/** Classic's static parts: the three row cards with their graph beds and headings, and the text card. */
+void staticClassic(const Pen& pen, double x, double y, int h, const WidgetText& t) {
+    const char* const headings[] = {t.frame, t.power, t.temp};
+    for (int k = 0; k < 3; ++k) {
+        const double ry = y + k * kClassicRowStep;
+        staticCard(pen, x, ry, kGraphCardH);
+        staticGraphBed(pen, x, ry);
+        staticTitle(pen, x, ry, headings[k]);
+    }
+    staticCard(pen, x, y + kClassicTextY, h - static_cast<int>(kClassicTextY));
+}
+
 }  // namespace
 
 uint64_t widgetSignature(const WidgetInstance& w, const WidgetContext& ctx) {
-    // Metric ids per owner widget, built once from the registry
+    // Metric ids per owner widget, built once from the registry (readers add their shownBy ids below)
     static const std::vector<std::vector<uint16_t>> kOwned = [] {
         std::vector<std::vector<uint16_t>> owned(kWidgetTypeCount);
         for (const MetricDef& d : registry()) owned[static_cast<size_t>(d.owner)].push_back(d.id);
@@ -1156,12 +1430,14 @@ uint64_t widgetSignature(const WidgetInstance& w, const WidgetContext& ctx) {
         for (size_t k = 0; k < n; ++k) h = (h ^ p[k]) * 1099511628211ull;
     };
     const size_t type = static_cast<size_t>(w.type);
+    const auto mixSampled = [&](uint16_t id) {
+        const MetricValue* v = value(ctx, id);
+        if (v != nullptr) mix(&v->sampledAt, sizeof(v->sampledAt));
+    };
     if (type < kOwned.size()) {
-        for (const uint16_t id : kOwned[type]) {
-            const MetricValue* v = value(ctx, id);
-            if (v != nullptr) mix(&v->sampledAt, sizeof(v->sampledAt));
-        }
+        for (const uint16_t id : kOwned[type]) mixSampled(id);
     }
+    for (const uint16_t id : shownBy(w.type)) mixSampled(id);  // the metrics it reads but doesn't own
     mix(&ctx.thresholds, sizeof(ctx.thresholds));
     mix(&ctx.graphSeconds, sizeof(ctx.graphSeconds));
     mix(&ctx.clockFormat, sizeof(ctx.clockFormat));
@@ -1203,9 +1479,15 @@ int widgetHeight(const WidgetInstance& w, const WidgetContext* ctx) {
             if (more && ctx && ok(*ctx, kCrashLogNote)) ++rows;
             return static_cast<int>(kTop) + 20 + rows * static_cast<int>(kLineH) + 12;
         }
+        // Classic: 0.3.x's 460 px panel, 434 with the clock off
+        case WidgetType::Classic: return ctx && ctx->clockFormat == 0 ? kClassicNoClockH : kClassicH;
         case WidgetType::None: break;
     }
     return 0;
+}
+
+int widgetBleed(WidgetType type) {
+    return type == WidgetType::Classic ? kClassicBleed : 0;
 }
 
 const char* widgetTitle(const WidgetInstance& w, WidgetLanguage language) {
@@ -1214,7 +1496,12 @@ const char* widgetTitle(const WidgetInstance& w, WidgetLanguage language) {
 
 void drawWidgetStatic(const Pen& pen, double x, double y, const WidgetInstance& w, WidgetLanguage language,
                       int heightOverride) {
-    staticCard(pen, x, y, heightOverride > 0 ? heightOverride : widgetHeight(w));
+    const int h = heightOverride > 0 ? heightOverride : widgetHeight(w);
+    if (w.type == WidgetType::Classic) {
+        staticClassic(pen, x, y, h, widgetText(language));
+        return;
+    }
+    staticCard(pen, x, y, h);
     if (hasGraph(w.type)) staticGraphBed(pen, x, y);
     if (w.type == WidgetType::Frame && moreRows(w)) staticFrameTimesBeds(pen, x, y);
     staticTitle(pen, x, y, titleOf(w, widgetText(language)));
@@ -1235,6 +1522,13 @@ void pushWidgetHistory(const WidgetInstance& w, const WidgetContext& ctx, Widget
             history.a.push(ctx.now, f(ctx, kTempCpuC), keep);
             history.b.push(ctx.now, f(ctx, kTempGpuC), keep);
             break;
+        case WidgetType::Classic:
+            history.a.push(ctx.now, f(ctx, kFrameAppFps), keep);
+            history.b.push(ctx.now, f(ctx, kGpuBusyPct), keep);
+            history.c.push(ctx.now, f(ctx, kPowerVphW), keep);
+            history.d.push(ctx.now, f(ctx, kTempCpuC), keep);
+            history.e.push(ctx.now, f(ctx, kTempGpuC), keep);
+            break;
         default: break;
     }
 }
@@ -1252,6 +1546,7 @@ void drawWidgetDynamic(const Pen& pen, double x, double y, const WidgetInstance&
         case WidgetType::RamItems: drawProcessList(pen, x, y, w, ctx); break;
         case WidgetType::Network: drawNetwork(pen, x, y, w, ctx); break;
         case WidgetType::General: drawGeneral(pen, x, y, w, ctx); break;
+        case WidgetType::Classic: drawClassic(pen, x, y, w, ctx, history); break;
         case WidgetType::None: break;
     }
 }

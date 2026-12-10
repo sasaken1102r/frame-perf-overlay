@@ -116,6 +116,19 @@ const WidgetText kJapanese = {
     "クラッシュのログを保存済み（%s）",
     "通常の再起動",
     "通常の電源オフ",
+    // クラシック（0.3.x の決まった形のパネル。文言もそのころのもの）
+    "クラシック",
+    "落ち ",
+    "電池 ",
+    "画面 ",
+    "排気 ",
+    "放熱 ",
+    "直通",
+    "リンク ",
+    "電池 ",
+    "コントローラー なし",
+    "メモリ",
+    "現在時刻",
 };
 
 const WidgetText kEnglish = {
@@ -228,6 +241,19 @@ const WidgetText kEnglish = {
     "Crash log kept (%s)",
     "Normal restart",
     "Normal shutdown",
+    // Classic (the 0.3.x fixed panel, in its own words)
+    "Classic",
+    "Drop ",
+    "Batt ",
+    "Disp ",
+    "Exh ",
+    "Sink ",
+    "Link",
+    "Rate ",
+    "Batt ",
+    "No controllers",
+    "Mem",
+    "Local time",
 };
 
 }  // namespace

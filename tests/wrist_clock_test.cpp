@@ -568,8 +568,8 @@ void configuration(const std::string& file) {
 }
 
 /**
- * 性能パネルの高さ: 時計を出すと General の時計の行ぶん高く、出さない（0）と 1 行（22 px）詰まる。
- * 既定のレイアウトは 1 列なので、幅は 512 のまま。
+ * 性能パネルの高さ: 既定のレイアウト（クラシック）は 0.3.x のパネルと同じで、時計を出すと 512×460、
+ * 出さない（0）と時計の行（26 px）が詰まって 512×434。
  * @param directory PNG を書く一時フォルダ
  */
 void panelHeights(const std::string& directory) {
@@ -577,15 +577,8 @@ void panelHeights(const std::string& directory) {
     FontSet fonts;
     fonts.load(c.fontPath, c.boldFontPath);
     frame_perf_overlay::GridRenderer renderer(fonts);
-    // 時計の行の分だけ高さが変わるのを確かめるので、既定のウィジェットを全部 1 列に並べて描く
-    frame_perf_overlay::Layout oneColumn = c.layout;
-    for (size_t i = 1; i < oneColumn.columns.size(); ++i) {
-        for (const auto& w : oneColumn.columns[i].widgets) oneColumn.columns[0].widgets.push_back(w);
-    }
-    oneColumn.columns.resize(1);
-    renderer.setLayout(oneColumn);
+    renderer.setLayout(c.layout);
     frame_perf_overlay::MetricStore store;
-    int withClock = 0;
     for (const int format : {24, 12, 0}) {
         frame_perf_overlay::WidgetContext ctx;
         ctx.store = &store;
@@ -595,8 +588,7 @@ void panelHeights(const std::string& directory) {
         renderer.render(ctx);
         const int width = renderer.geometry().textureWidth;
         const int height = renderer.geometry().textureHeight;
-        if (format == 24) withClock = height;
-        const int expected = format != 0 ? withClock : withClock - 22;
+        const int expected = format != 0 ? 460 : 434;
         CHECK(width == 512 && height == expected);
         CHECK(renderer.toRgba().size() == static_cast<size_t>(width) * static_cast<size_t>(height) * 4u);
         // PNG は見える部分の高さで書き出す

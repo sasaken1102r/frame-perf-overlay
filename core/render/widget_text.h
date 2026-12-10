@@ -123,6 +123,19 @@ struct WidgetText {
     const char* crashLogKeptFormat;     ///< "Crash log kept (%s)", the time as hh:mm
     const char* powerOffRestart;        ///< "Normal restart"
     const char* powerOffShutdown;       ///< "Normal shutdown"
+    // Classic: the 0.3.x fixed panel as one widget, with that panel's own words where they differ from the cards'
+    const char* classic;          ///< title (palette chip, editor)
+    const char* cDropped;         ///< Frame row: followed by a count ("Drop ")
+    const char* cBattTemp;        ///< Temp row: battery temperature
+    const char* cDisplay;         ///< Temp row: near the display
+    const char* cExhaust;         ///< Temp row: exhaust
+    const char* cHeatsink;        ///< Temp row: heatsink
+    const char* cDirect;          ///< link line: the Steam Link dongle has a peer
+    const char* cRate;            ///< link line: PHY rate, followed by tx/rx
+    const char* cBattery;         ///< battery line: before the headset's %
+    const char* cNoControllers;   ///< battery line: neither controller is there
+    const char* cMemory;          ///< battery line: before the memory, right-aligned
+    const char* cClock;           ///< the clock line's label
 };
 
 /**

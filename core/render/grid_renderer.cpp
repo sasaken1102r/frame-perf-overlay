@@ -187,8 +187,9 @@ bool GridRenderer::render(const WidgetContext& ctx) {
         pushWidgetHistory(slot.widget, ctx, histories_[k]);
         cairo_save(cr_);
         cairo_scale(cr_, geometry_.scale, geometry_.scale);
-        // Only this card: put its static pixels back, then draw its values
-        cairo_rectangle(cr_, slot.x - 1, slot.y - 1, slot.w + 2, slot.h + 2);
+        // Only this card (and what it may draw just outside it): put its static pixels back, then draw its values
+        const int out = 1 + widgetBleed(slot.widget.type);
+        cairo_rectangle(cr_, slot.x - out, slot.y - out, slot.w + 2 * out, slot.h + 2 * out);
         cairo_clip(cr_);
         if (!full) {
             cairo_save(cr_);

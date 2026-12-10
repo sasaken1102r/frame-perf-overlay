@@ -2,6 +2,7 @@
 // Renders into memory; a few PNGs go to $FRAME_PERF_PNG_DIR (default /tmp/frame-perf-render-tests/png) for a look by eye.
 #include "atomic_file.h"
 #include "grid_renderer.h"
+#include "theme.h"
 
 #include <cairo.h>
 
@@ -10,6 +11,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -77,7 +79,7 @@ Pixels renderPx(const Layout& layout, const MetricStore& store, const char* pngN
 // ---- Texture sizing ----
 
 void testGeometry() {
-    const GridGeometry def = layoutGrid(defaultLayout());
+    const GridGeometry def = layoutGrid(cardLayout());
     CHECK(def.width == 1024 && def.columns == 2);  // two columns: wide and low like the fixed panel
     CHECK(def.scale == 1.0);
     CHECK(def.textureWidth == 1024 && def.height < 512);
@@ -225,7 +227,7 @@ void testCompactHeights() {
 }
 
 void testTitles() {
-    for (const W type : {W::Frame, W::Cpu, W::GpuRam, W::Power, W::Battery, W::Temp, W::Network, W::General}) {
+    for (const W type : {W::Frame, W::Cpu, W::GpuRam, W::Power, W::Battery, W::Temp, W::Network, W::General, W::Classic}) {
         for (const WidgetLanguage language : {WidgetLanguage::En, WidgetLanguage::Ja}) {
             const char* title = widgetTitle(inst(type), language);
             CHECK(title != nullptr && title[0] != '\0');
@@ -237,13 +239,13 @@ void testTitles() {
 
 void testEmptyStoreAllTypes() {
     MetricStore store;  // everything N/A NotSampledYet
-    for (const W type : {W::Frame, W::Cpu, W::GpuRam, W::Power, W::Battery, W::Temp, W::Network, W::General}) {
+    for (const W type : {W::Frame, W::Cpu, W::GpuRam, W::Power, W::Battery, W::Temp, W::Network, W::General, W::Classic}) {
         CHECK(!renderPx(oneWidget(inst(type)), store).empty());
         if (hasCompactView(type)) CHECK(!renderPx(oneWidget(inst(type, true)), store).empty());
     }
     // no store at all
     GridRenderer renderer(fonts());
-    renderer.setLayout(defaultLayout());
+    renderer.setLayout(cardLayout());
     WidgetContext ctx;
     ctx.now = kNow;
     CHECK(renderer.render(ctx));
@@ -259,7 +261,7 @@ void testDefaultFilled() {
     store.setF32(metric::kPowerVphW, 7.5, 1.0);
     store.setF32(metric::kBatteryPct, 80, 1.0);
     store.setF32(metric::kTempCpuC, 55, 1.0);
-    CHECK(!renderPx(defaultLayout(), store, "default_filled.png").empty());
+    CHECK(!renderPx(cardLayout(), store, "default_filled.png").empty());
 }
 
 /** Renders one General widget with a given clock format. */
@@ -289,7 +291,7 @@ void testClockOffHidesTime() {
 
 void testLanguageChangesTitles() {
     MetricStore store;
-    const Layout layout = defaultLayout();
+    const Layout layout = cardLayout();
     GridRenderer renderer(fonts());
     renderer.setLayout(layout);
     WidgetContext ctx;
@@ -314,7 +316,7 @@ void testChangeDetection() {
     ctx.store = &store;
     ctx.now = kNow;
 
-    renderer.setLayout(defaultLayout());
+    renderer.setLayout(cardLayout());
     CHECK(renderer.render(ctx));          // first render: always new
     CHECK(!renderer.render(ctx));         // same store, same now
     CHECK(!renderer.render(ctx));
@@ -326,14 +328,14 @@ void testChangeDetection() {
     CHECK(renderer.staticBuilds() == 1);
 
     // Same widgets, new version: no rebuild
-    Layout same = defaultLayout();
+    Layout same = cardLayout();
     same.version = 9;
     CHECK(!renderer.setLayout(same));
     renderer.render(ctx);
     CHECK(renderer.staticBuilds() == 1);
 
     // Different widgets: one more static build
-    Layout changed = defaultLayout();
+    Layout changed = cardLayout();
     changed.columns[0].widgets.pop_back();
     CHECK(renderer.setLayout(changed));
     CHECK(renderer.render(ctx));
@@ -528,9 +530,121 @@ WidgetContext ctxFor(const MetricStore& store, int clockFormat = 24) {
     return ctx;
 }
 
-// The default 2-column layout and every card in it: the heights v0.4.0 drew, with and without a context
+// ---- Classic: the 0.3.x panel as one widget ----
+
+/** A store with the values the 0.3.x panel showed, sampled at t. */
+MetricStore classicStore(double t, bool throttled) {
+    MetricStore s;
+    s.setF32(metric::kFrameAppFps, 89, t);
+    s.setF32(metric::kFrameDisplayHz, 90, t);
+    s.setF32(metric::kFrameGpuMs, 8.1, t);
+    s.setF32(metric::kFrameCpuMs, 5.2, t);
+    s.setF32(metric::kFrameReprojectedPct, 0, t);
+    s.setI32(metric::kFrameDropped, 0, t);
+    s.setEnum(metric::kFrameThrottled, 0, t);
+    s.setF32(metric::kGpuBusyPct, 72, t);
+    s.setF32(metric::kPowerVphW, 8.4, t);
+    s.setF32(metric::kPowerRailsW, 6.2, t);
+    s.setF32(metric::kFanRpm, 4210, t);
+    s.setF32(metric::kTempCpuC, 61, t);
+    s.setF32(metric::kTempGpuC, 58, t);
+    s.setEnum(metric::kThrottleCpu, throttled ? 1 : 0, t);
+    s.setEnum(metric::kThrottleGpu, 0, t);
+    s.setF32(metric::kCpuUsagePct, 23, t);
+    s.setF32(metric::kBatteryPct, 64, t);
+    s.setF32(metric::kRamUsedGib, 5.3, t);
+    s.setF32(metric::kRamTotalGib, 15.5, t);
+    s.setText(metric::kClock, "2026-12-10 21:07:30", t);
+    return s;
+}
+
+/** RGB of a pixel of toRgba() output. */
+unsigned rgbOf(const Pixels& px, int width, int x, int y) {
+    const size_t i = (static_cast<size_t>(y) * width + x) * 4;
+    return (unsigned(px[i]) << 16) | (unsigned(px[i + 1]) << 8) | px[i + 2];
+}
+
+// Alone in its column (the default layout) Classic gives 0.3.x's panel: 512×460, 434 with the clock off
+void testClassicGeometry() {
+    const Layout layout = defaultLayout();
+    MetricStore empty;
+    const WidgetContext clock = ctxFor(empty, 24);
+    const WidgetContext noClock = ctxFor(empty, 0);
+    for (const GridGeometry& g : {layoutGrid(layout), layoutGrid(layout, &clock)}) {
+        CHECK(g.width == 512 && g.height == 460 && g.columns == 1 && g.scale == 1.0);
+        CHECK(g.textureWidth == 512 && g.textureHeight == 460);
+        CHECK(g.slots.size() == 1);
+        CHECK(g.slots.size() == 1 && g.slots[0].x == 8 && g.slots[0].y == 8 && g.slots[0].w == 496 && g.slots[0].h == 444);
+    }
+    const GridGeometry off = layoutGrid(layout, &noClock);
+    CHECK(off.width == 512 && off.height == 434 && off.textureHeight == 434);
+    CHECK(widgetHeight(inst(W::Classic)) == 444 && widgetHeight(inst(W::Classic), &noClock) == 418);
+    CHECK(widgetBleed(W::Classic) > 0 && widgetBleed(W::Frame) == 0);
+
+    // the renderer follows the clock: 460, then 434
+    MetricStore store = classicStore(1.0, false);
+    GridRenderer r(fonts());
+    r.setLayout(layout);
+    WidgetContext ctx = ctxFor(store, 24);
+    r.render(ctx);
+    CHECK(r.geometry().textureHeight == 460);
+    r.writePng(pngDir() + "/classic.png");
+    ctx.clockFormat = 0;
+    r.render(ctx);
+    CHECK(r.geometry().textureHeight == 434);
+    r.writePng(pngDir() + "/classic_noclock.png");
+}
+
+// Throttled: a red 4 px frame round the whole panel at (2, 2), like 0.3.x's; it goes again when the throttle ends
+void testClassicThermalFrame() {
+    MetricStore cool = classicStore(1.0, false);
+    MetricStore hot = classicStore(1.0, true);
+    const Pixels a = renderPx(defaultLayout(), cool);
+    const Pixels b = renderPx(defaultLayout(), hot, "classic_thermal.png");
+    const unsigned red = (unsigned(kDanger.r * 255 + 0.5) << 16) | (unsigned(kDanger.g * 255 + 0.5) << 8) |
+                         unsigned(kDanger.b * 255 + 0.5);
+    for (const auto& p : {std::pair<int, int> {2, 230}, {509, 230}, {256, 2}, {256, 457}}) {
+        CHECK(rgbOf(b, 512, p.first, p.second) == red);
+        CHECK(rgbOf(a, 512, p.first, p.second) != red);
+    }
+    CHECK(rgbOf(b, 512, 256, 6) != red);  // inside the frame: the panel as before
+
+    // a partial redraw (only Classic's inputs moved) takes the frame away again, outside the card too
+    GridRenderer r(fonts());
+    r.setLayout(defaultLayout());
+    WidgetContext ctx = ctxFor(hot);
+    r.render(ctx);
+    CHECK(rgbOf(r.toRgba(), 512, 2, 230) == red);
+    hot.setEnum(metric::kThrottleCpu, 0, 2.0);
+    CHECK(r.render(ctx) && r.lastRedrawn() == 1);
+    CHECK(rgbOf(r.toRgba(), 512, 2, 230) == rgbOf(a, 512, 2, 230));
+}
+
+// Classic's signature follows the metrics it reads but doesn't own: a new clock reading redraws it
+void testClassicClockRedraws() {
+    MetricStore store = classicStore(1.0, false);
+    GridRenderer r(fonts());
+    r.setLayout(defaultLayout());
+    WidgetContext ctx = ctxFor(store);
+    CHECK(r.render(ctx));
+    CHECK(!r.render(ctx));
+    const Pixels before = r.toRgba();
+    store.setText(metric::kClock, "2026-12-10 21:08:00", 2.0);
+    CHECK(r.render(ctx));
+    CHECK(r.lastRedrawn() == 1);
+    CHECK(r.toRgba() != before);
+    // a metric Classic doesn't read (uptime) changes nothing
+    store.setI32(metric::kUptimeS, 1234, 3.0);
+    CHECK(!r.render(ctx));
+    // the time only, like 0.3.x: 12 h shows "9:08 PM"; the date never matters
+    MetricStore otherDay = store;
+    otherDay.setText(metric::kClock, "2027-01-01 21:08:00", 2.0);
+    CHECK(renderPx(defaultLayout(), store) == renderPx(defaultLayout(), otherDay));
+}
+
+// The cards layout (v0.4.0's default) and every card in it: the heights v0.4.0 drew, with and without a context
 void testV040HeightsUnchanged() {
-    const Layout def = defaultLayout();
+    const Layout def = cardLayout();
     MetricStore empty;
     MetricStore connected;
     connected.setEnum(metric::kNetInterfaceUp, 1, kNow);
@@ -583,7 +697,7 @@ void testV040SavedLayout() {
     CHECK(g.slots[0].h == 102 && g.slots[1].h == 102 && g.slots[2].h == 88 && g.slots[3].h == 64);
 
     // and the built-in default layout
-    const std::string def = layoutToJson(defaultLayout(), 0);
+    const std::string def = layoutToJson(cardLayout(), 0);
     CHECK(def.find("details") == std::string::npos && def.find("adapter") == std::string::npos);
     CHECK(def.find("false") == std::string::npos);
     Layout back;
@@ -671,7 +785,7 @@ void testNetworkDetailsOffIgnoresBlocks() {
     MetricStore withBlocks = combined;
     setLinkBlock(withBlocks, metric::kNetDongleBase, true, true);
     setLinkBlock(withBlocks, metric::kNetHomeBase, true, false);
-    for (const Layout& layout : {oneWidget(inst(W::Network)), defaultLayout()}) {
+    for (const Layout& layout : {oneWidget(inst(W::Network)), cardLayout()}) {
         CHECK(renderPx(layout, combined) == renderPx(layout, withBlocks));
     }
     const WidgetContext ctx = ctxFor(withBlocks);
@@ -1053,7 +1167,7 @@ void testEndCardFitsShortPanels() {
     CHECK(!differs(plain, withCard, w, 0, 80, 96, h - 1));
 
     // a tall panel keeps all five lines: its card reaches well past where the short one ended
-    const Layout tallLayout = defaultLayout();
+    const Layout tallLayout = cardLayout();
     const GridGeometry tallGe = layoutGrid(tallLayout, &ctx);
     CHECK(tallGe.height >= 206);
     GridRenderer t(fonts());
@@ -1115,6 +1229,9 @@ int main() {
     testPartialRedraw();
     testCompactToggleKeepsGraphHistory();
     testSegmentedPillColours();
+    testClassicGeometry();
+    testClassicThermalFrame();
+    testClassicClockRedraws();
     if (failures == 0) std::printf("render-grid-test: all passed\n");
     return failures == 0 ? 0 : 1;
 }

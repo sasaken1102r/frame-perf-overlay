@@ -1,5 +1,5 @@
-// The widgets, drawn in the fixed panel's look. Each widget reads only the metrics it owns
-// (core/metric_registry.h) from the MetricStore.
+// The widgets, drawn in the fixed panel's look. Each widget reads only the metrics it owns, and those it declares
+// it reads (shownBy, core/metric_registry.h), from the MetricStore.
 #pragma once
 
 #include "draw.h"
@@ -48,10 +48,11 @@ struct WidgetContext {
 
 /** Graph history one widget instance keeps between redraws. */
 struct WidgetHistory {
-    History a;  ///< main series (fps, vph W, CPU °C, GPU load %)
-    History b;  ///< second series (GPU °C)
-    History c;  ///< Frame: worst CPU frame time per read (ms), for its graphs with Compact off
-    History d;  ///< Frame: worst GPU frame time per read (ms)
+    History a;  ///< main series (fps, vph W, CPU °C, GPU load %); Classic: fps
+    History b;  ///< second series (GPU °C); Classic: GPU load %
+    History c;  ///< Frame: worst CPU frame time per read (ms), for its graphs with Compact off; Classic: vph W
+    History d;  ///< Frame: worst GPU frame time per read (ms); Classic: CPU °C
+    History e;  ///< Classic: GPU °C
 };
 
 /** A throughput as text, value and unit apart so they can be styled differently. */
@@ -80,6 +81,14 @@ std::string ellipsize(const Pen& pen, const std::string& s, double size, double 
  * @return height
  */
 int widgetHeight(const WidgetInstance& w, const WidgetContext* ctx = nullptr);
+
+/**
+ * How far a widget may draw outside its card (px): Classic's thermal frame goes round it like 0.3.x's went round
+ * the whole panel. The grid's per-widget redraw clips to the card plus this.
+ * @param type the widget type
+ * @return 0 for most widgets
+ */
+int widgetBleed(WidgetType type);
 
 /**
  * The card's title (what the editor labels it with).

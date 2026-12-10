@@ -44,7 +44,7 @@ void writeFile(const std::string& path, const std::string& content) {
 
 /** A layout that differs per n, so a torn or stale file is noticeable. */
 Layout layoutFor(int n) {
-    Layout layout = defaultLayout();
+    Layout layout = cardLayout();
     layout.version = static_cast<uint32_t>(n);
     for (LayoutColumn& column : layout.columns) {
         for (WidgetInstance& w : column.widgets) {
@@ -150,7 +150,7 @@ void testKillDuringSave() {
         std::vector<std::string> warnings;
         std::string loadError;
         const bool ok = loadConfig(path, loaded, warnings, loadError);
-        const bool intact = ok && loaded.layoutInFile && loaded.layout.columns.size() == defaultLayout().columns.size() &&
+        const bool intact = ok && loaded.layoutInFile && loaded.layout.columns.size() == cardLayout().columns.size() &&
                             loaded.layout.sameWidgets(layoutFor(static_cast<int>(loaded.layout.version))) &&
                             loaded.fontPath.size() == 200 * 1024;
         if (!intact) {
@@ -339,6 +339,110 @@ const char* const kOldConfig = R"({
 }
 )";
 
+// kOldConfig after the first run of this version saved it: unchanged, plus active_profile and Classic's layout
+const char* const kOldConfigSaved = R"({
+  "visible": false,
+  "update_check": false,
+  "language": "ja",
+  "attachment": "left_wrist",
+  "position": { "x": 0.12, "y": -0.3, "z": -0.65 },
+  "rotation": { "yaw": 12.5, "pitch": -7.5, "roll": 3 },
+  "left_wrist": { "x": 0.01, "y": 0.07, "z": 0.09, "pitch": -80, "yaw": 5, "roll": -4 },
+  "right_wrist": { "x": -0.02, "y": 0.06, "z": 0.1, "pitch": -100, "yaw": -6.5, "roll": 8 },
+  "wrist_fade": false,
+  "wrist_fade_end_deg": 60,
+  "clock_format": 12,
+  "width_m": 0.24,
+  "alpha": 0.75,
+  "update_interval_ms": 750,
+  "graph_seconds": 60,
+  "font": "/opt/fonts/Custom-Regular.ttf",
+  "font_bold": "/opt/fonts/Custom-Bold.ttf",
+  "thresholds": {
+    "fps_warn_ratio": 0.9,
+    "fps_crit_ratio": 0.6,
+    "frame_warn_ratio": 0.8,
+    "frame_crit_ratio": 1.1,
+    "reproj_warn_pct": 8,
+    "reproj_crit_pct": 25,
+    "temp_warn_c": 65,
+    "temp_crit_c": 75,
+    "battery_warn_pct": 35,
+    "battery_crit_pct": 12,
+    "power_warn_w": 12,
+    "power_crit_w": 15,
+    "cpu_warn_pct": 80,
+    "cpu_crit_pct": 95,
+    "gpu_warn_pct": 82,
+    "gpu_crit_pct": 92,
+    "wifi_warn_dbm": -65,
+    "wifi_crit_dbm": -75,
+    "controller_warn_pct": 25,
+    "controller_crit_pct": 8
+  },
+  "active_profile": "",
+  "layout": {
+    "version": 1,
+    "columns": [
+      [ { "type": "classic" } ]
+    ]
+  }
+}
+)";
+
+// A config written by an unreleased 0.4 build: its first run wrote the then-default two columns of cards. It
+// keeps them (only a file without "layout" gets Classic), and saves back byte for byte
+const char* const kCardsConfig = R"({
+  "visible": true,
+  "update_check": true,
+  "language": "en",
+  "attachment": "head",
+  "position": { "x": 0, "y": -0.2, "z": -0.5 },
+  "rotation": { "yaw": 0, "pitch": -10, "roll": 0 },
+  "left_wrist": { "x": 0, "y": 0.06, "z": 0.08, "pitch": -90, "yaw": 0, "roll": 0 },
+  "right_wrist": { "x": 0, "y": 0.06, "z": 0.08, "pitch": -90, "yaw": 0, "roll": 0 },
+  "wrist_fade": true,
+  "wrist_fade_end_deg": 55,
+  "clock_format": 24,
+  "width_m": 0.3,
+  "alpha": 0.9,
+  "update_interval_ms": 500,
+  "graph_seconds": 30,
+  "font": "",
+  "font_bold": "",
+  "thresholds": {
+    "fps_warn_ratio": 0.95,
+    "fps_crit_ratio": 0.8,
+    "frame_warn_ratio": 0.9,
+    "frame_crit_ratio": 1,
+    "reproj_warn_pct": 5,
+    "reproj_crit_pct": 20,
+    "temp_warn_c": 70,
+    "temp_crit_c": 80,
+    "battery_warn_pct": 30,
+    "battery_crit_pct": 15,
+    "power_warn_w": 10,
+    "power_crit_w": 13,
+    "cpu_warn_pct": 85,
+    "cpu_crit_pct": 95,
+    "gpu_warn_pct": 85,
+    "gpu_crit_pct": 95,
+    "wifi_warn_dbm": -67,
+    "wifi_crit_dbm": -75,
+    "controller_warn_pct": 20,
+    "controller_crit_pct": 10
+  },
+  "active_profile": "",
+  "layout": {
+    "version": 3,
+    "columns": [
+      [ { "type": "frame" }, { "type": "power" }, { "type": "temp", "compact": true }, { "type": "cpu" } ],
+      [ { "type": "gpu_ram" }, { "type": "network" }, { "type": "battery", "compact": true }, { "type": "general" } ]
+    ]
+  }
+}
+)";
+
 const char* const kOldKeys[] = {"visible",    "update_check",       "language",      "attachment",
                                 "position",   "rotation",           "left_wrist",    "right_wrist",
                                 "wrist_fade", "wrist_fade_end_deg", "clock_format",  "width_m",
@@ -379,7 +483,8 @@ void testOldConfigUpgrade() {
     makeDirectories(tempDir + "/old");
     writeFile(path, kOldConfig);
 
-    // loads clean: no warnings, every value carried over, and the grid is the one-column default
+    // loads clean: no warnings, every value carried over, and the grid is the default: Classic alone, the panel
+    // 0.3.2 drew
     Config c;
     std::vector<std::string> warnings;
     std::string error;
@@ -389,8 +494,15 @@ void testOldConfigUpgrade() {
     checkOldValues(c);
     CHECK(!c.layoutInFile);
     CHECK(c.layout.sameWidgets(defaultLayout()));
-    CHECK(c.layout.columns.size() == 2);
+    CHECK(c.layout.columns.size() == 1 && c.layout.columns[0].widgets.size() == 1 &&
+          c.layout.columns[0].widgets[0].type == W::Classic);
     CHECK(c.activeProfile.empty());
+
+    // what the first run writes over it: the same text, then active_profile and the Classic layout (golden)
+    CHECK(saveConfig(tempDir + "/old/golden.json", c, error));
+    const std::string golden = readFile(tempDir + "/old/golden.json");
+    if (golden != kOldConfigSaved) std::printf("saved 0.3.2 config differs from the golden:\n%s", golden.c_str());
+    CHECK(golden == kOldConfigSaved);
 
     // save and load again: values and the layout survive, the layout is now in the file
     const std::string savedPath = tempDir + "/old/saved.json";
@@ -425,6 +537,25 @@ void testOldConfigUpgrade() {
     CHECK(!fallback.layoutInFile);
     CHECK(fallback.layout.sameWidgets(defaultLayout()));
     CHECK(warnings.size() == 1);
+}
+
+void testCardsConfigKept() {
+    const std::string path = tempDir + "/cards/config.json";
+    makeDirectories(tempDir + "/cards");
+    writeFile(path, kCardsConfig);
+    Config c;
+    std::vector<std::string> warnings;
+    std::string error;
+    CHECK(loadConfig(path, c, warnings, error));
+    for (const std::string& w : warnings) std::printf("unexpected warning: %s\n", w.c_str());
+    CHECK(warnings.empty());
+    CHECK(c.layoutInFile && c.layout.version == 3);
+    CHECK(c.layout.sameWidgets(cardLayout()));
+    CHECK(!c.layout.sameWidgets(defaultLayout()));
+    CHECK(saveConfig(tempDir + "/cards/saved.json", c, error));
+    const std::string saved = readFile(tempDir + "/cards/saved.json");
+    if (saved != kCardsConfig) std::printf("saved cards config differs:\n%s", saved.c_str());
+    CHECK(saved == kCardsConfig);
 }
 
 // update_interval_ms from a legacy config is the panel's redraw interval and the cadence of the per-update sources
@@ -473,6 +604,7 @@ int main() {
     testEmptiedLayoutRoundTrip();
     testFontPathEscaping();
     testOldConfigUpgrade();
+    testCardsConfigKept();
     testUpdateIntervalFromLegacyConfig();
     const std::string cleanup = "rm -rf '" + tempDir + "'";
     if (std::system(cleanup.c_str()) != 0) std::printf("(could not remove %s)\n", tempDir.c_str());

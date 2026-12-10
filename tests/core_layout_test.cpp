@@ -37,30 +37,62 @@ bool sameTypes(const LayoutColumn& column, const std::vector<W>& types) {
 }
 
 void testDefaultLayout() {
+    // The default is Classic alone: the 0.3.x panel as one widget
     const Layout layout = defaultLayout();
     CHECK(layout.version == 1);
-    CHECK(layout.columns.size() == 2);
-    CHECK(sameTypes(layout.columns[0], {W::Frame, W::Power, W::Temp, W::Cpu}));
-    CHECK(sameTypes(layout.columns[1], {W::GpuRam, W::Network, W::Battery, W::General}));
+    CHECK(layout.columns.size() == 1);
+    CHECK(sameTypes(layout.columns[0], {W::Classic}));
+    CHECK(!hasCompactView(W::Classic) && !isProcessList(W::Classic));
+    CHECK(std::string(widgetKey(W::Classic)) == "classic");
+    W parsed = W::None;
+    CHECK(parseWidgetKey("classic", parsed) && parsed == W::Classic);
+    CHECK(layoutToJson(layout, 0) == R"({"version":1,"columns":[[{"type":"classic"}]]})");
+
+    // The cards layout: what the default was before Classic
+    const Layout cards = cardLayout();
+    CHECK(cards.version == 1);
+    CHECK(cards.columns.size() == 2);
+    CHECK(sameTypes(cards.columns[0], {W::Frame, W::Power, W::Temp, W::Cpu}));
+    CHECK(sameTypes(cards.columns[1], {W::GpuRam, W::Network, W::Battery, W::General}));
     // every card is the short one
-    for (const LayoutColumn& column : layout.columns) {
+    for (const LayoutColumn& column : cards.columns) {
         for (const WidgetInstance& w : column.widgets) CHECK(w.compact);
     }
     CHECK(hasCompactView(W::Battery) && hasCompactView(W::Temp));
     CHECK(hasCompactView(W::Frame) && hasCompactView(W::Network) && hasCompactView(W::General) && !hasCompactView(W::GpuRam));
 }
 
+// The built-in layouts: Classic then Cards, found by key and recognised by their widgets
+void testPresets() {
+    const std::vector<LayoutPreset>& presets = layoutPresets();
+    CHECK(presets.size() == 2);
+    CHECK(presets.size() >= 2 && std::string(presets[0].key) == "classic" && std::string(presets[1].key) == "cards");
+    CHECK(findPreset("classic") != nullptr && findPreset("classic")->build().sameWidgets(defaultLayout()));
+    CHECK(findPreset("cards") != nullptr && findPreset("cards")->build().sameWidgets(cardLayout()));
+    CHECK(findPreset("redux") == nullptr && findPreset("") == nullptr);
+
+    Layout classic = defaultLayout();
+    classic.version = 77;  // the version doesn't matter
+    CHECK(matchingPreset(classic) == findPreset("classic"));
+    CHECK(matchingPreset(cardLayout()) == findPreset("cards"));
+    Layout edited = cardLayout();
+    edited.columns[0].widgets[0].compact = false;  // any setting moves it off the preset
+    CHECK(matchingPreset(edited) == nullptr);
+    CHECK(matchingPreset(Layout {}) == nullptr);
+}
+
 void testRoundTrip() {
-    // default, compact and indented
-    const Layout def = defaultLayout();
-    for (const int indent : {0, 2}) {
-        Layout back;
-        std::vector<std::string> warnings;
-        std::string error;
-        CHECK(parseLayoutText(layoutToJson(def, indent), back, warnings, error));
-        CHECK(back.sameWidgets(def));
-        CHECK(back.version == def.version);
-        CHECK(warnings.empty());
+    // the built-in layouts, compact and indented
+    for (const Layout& def : {defaultLayout(), cardLayout()}) {
+        for (const int indent : {0, 2}) {
+            Layout back;
+            std::vector<std::string> warnings;
+            std::string error;
+            CHECK(parseLayoutText(layoutToJson(def, indent), back, warnings, error));
+            CHECK(back.sameWidgets(def));
+            CHECK(back.version == def.version);
+            CHECK(warnings.empty());
+        }
     }
 
     // custom: several columns, the version kept
@@ -180,7 +212,7 @@ struct Refs {
 };
 
 void testWidgetOffDropsRefs() {
-    Layout layout = defaultLayout();
+    Layout layout = cardLayout();
     {
         Refs r(layout);
         CHECK(r.sched.refCount(SourceId::Network) > 0);
@@ -330,6 +362,7 @@ void testReadoutSettings() {
 int main() {
     testReadoutSettings();
     testDefaultLayout();
+    testPresets();
     testRoundTrip();
     testBadInput();
     testCleanedUpOnLoad();

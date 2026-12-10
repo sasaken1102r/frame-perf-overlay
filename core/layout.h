@@ -69,13 +69,38 @@ struct Layout {
 };
 
 /**
- * The first-run layout, also used for a config.json from before the grid (no "layout" key): two columns that
- * show what the fixed panel showed (Frame, Power, compact Temp, CPU | GPU & RAM, Network, compact Battery,
- * General), so an updated install keeps its readings in a wide, low panel like the fixed one. It is twice as wide
- * as the fixed panel at the same width_m (width_m is one column), so the text keeps its size.
+ * The first-run layout, also used for a config.json from before the grid (no "layout" key): one column holding
+ * the Classic widget, which draws the 0.3.x fixed panel. An updated install sees the panel it had (512×460 px,
+ * 434 with the clock off), at the same physical size: width_m is one column, the fixed panel's width.
  * @return the layout, version 1
  */
 Layout defaultLayout();
+
+/**
+ * The cards layout (the default of unreleased builds before Classic): two columns of cards showing what the fixed
+ * panel showed (Frame, Power, compact Temp, CPU | GPU & RAM, Network, compact Battery, General). Wide and low like
+ * the fixed panel, twice as wide at the same width_m (width_m is one column), so the text keeps its size.
+ * @return the layout, version 1
+ */
+Layout cardLayout();
+
+/** A built-in layout: the Profiles page's buttons and --dump-png --preset. Read-only, in code: never a file. */
+struct LayoutPreset {
+    const char* key;   ///< "classic", "cards": stable (the --preset name; the headset names it in its language)
+    Layout (*build)();
+};
+
+/** @return the presets, in button order (static storage) */
+const std::vector<LayoutPreset>& layoutPresets();
+
+/** @return the preset with this key, nullptr if none */
+const LayoutPreset* findPreset(const std::string& key);
+
+/**
+ * @param layout a layout
+ * @return the first preset with the same widgets (the version isn't compared), nullptr if none
+ */
+const LayoutPreset* matchingPreset(const Layout& layout);
 
 /**
  * @param layout a layout

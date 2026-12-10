@@ -27,6 +27,7 @@ const KeyName kKeys[] = {
     {WidgetType::RamItems, "ram_items"},
     {WidgetType::Network, "network"},
     {WidgetType::General, "general"},
+    {WidgetType::Classic, "classic"},
 };
 
 WidgetInstance instance(WidgetType type, bool compact = true) {
@@ -60,6 +61,14 @@ bool isProcessList(WidgetType type) {
 }
 
 Layout defaultLayout() {
+    Layout layout;
+    layout.version = 1;
+    layout.columns.resize(1);
+    layout.columns[0].widgets = {instance(WidgetType::Classic)};
+    return layout;
+}
+
+Layout cardLayout() {
     using W = WidgetType;
     Layout layout;
     layout.version = 1;
@@ -71,6 +80,29 @@ Layout defaultLayout() {
     layout.columns[1].widgets = {instance(W::GpuRam), instance(W::Network), instance(W::Battery, true),
                                  instance(W::General)};
     return layout;
+}
+
+const std::vector<LayoutPreset>& layoutPresets() {
+    // A new preset is one line here (and its button name in headset/i18n.cpp's presetName)
+    static const std::vector<LayoutPreset> kPresets = {
+        {"classic", defaultLayout},
+        {"cards", cardLayout},
+    };
+    return kPresets;
+}
+
+const LayoutPreset* findPreset(const std::string& key) {
+    for (const LayoutPreset& p : layoutPresets()) {
+        if (key == p.key) return &p;
+    }
+    return nullptr;
+}
+
+const LayoutPreset* matchingPreset(const Layout& layout) {
+    for (const LayoutPreset& p : layoutPresets()) {
+        if (layout.sameWidgets(p.build())) return &p;
+    }
+    return nullptr;
 }
 
 std::vector<WidgetType> enabledWidgets(const Layout& layout) {
