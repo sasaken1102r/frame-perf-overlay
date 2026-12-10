@@ -296,6 +296,14 @@ void Sensors::discover(const std::string& root) {
     memInfo_ = openSource(root + "/proc/meminfo", "meminfo");
     uptime_ = openSource(root + "/proc/uptime", "uptime");
     selfStatm_ = openSource(root + "/proc/self/statm", "statm");
+    gemPath_.clear();
+    for (const char* minor : {"0", "128"}) {
+        const std::string path = root + "/sys/kernel/debug/dri/" + minor + "/gem";
+        if (::access(path.c_str(), R_OK) == 0) {
+            gemPath_ = path;
+            break;
+        }
+    }
     resetCpuBaseline();
     resetSelfBaseline();
 }
@@ -482,6 +490,24 @@ void Sensors::readUptime(SensorSample& sample) {
     sample.uptimeS = readRaw(uptime_, buffer, sizeof(buffer)) > 0 && sensor_math::parseUptime(buffer, seconds)
                          ? seconds
                          : kNoValue;
+}
+
+// GPU memory for the Redux Memory card, ported from flamingonads' frame-perf-redux fork (with permission)
+void Sensors::readGpuMem(SensorSample& sample) {
+    sample.gpuMemGiB = kNoValue;
+    if (gemPath_.empty()) return;
+    const int fd = ::open(gemPath_.c_str(), O_RDONLY | O_CLOEXEC);
+    if (fd < 0) return;
+    gemText_.clear();
+    char buffer[16384];
+    for (;;) {
+        const ssize_t n = ::read(fd, buffer, sizeof(buffer));
+        if (n <= 0) break;
+        gemText_.append(buffer, static_cast<size_t>(n));
+    }
+    ::close(fd);
+    const double bytes = sensor_math::parseGemResidentBytes(gemText_);
+    if (!std::isnan(bytes)) sample.gpuMemGiB = bytes / (1024.0 * 1024.0 * 1024.0);
 }
 
 void Sensors::readSelfCost(SensorSample& sample, double now) {

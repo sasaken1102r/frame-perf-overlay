@@ -738,6 +738,61 @@ ControllerStatus VrOverlay::readControllers() {
     return status;
 }
 
+// readSessionCounts and readRenderRes come from flamingonads' frame-perf-redux fork (its Overview card)
+bool VrOverlay::readSessionCounts(SessionCounts& counts) const {
+    counts = SessionCounts();
+    if (!connected_ || vr::VRCompositor() == nullptr) return false;
+    vr::Compositor_CumulativeStats s {};
+    vr::VRCompositor()->GetCumulativeStats(&s, sizeof(s));
+    const auto minus = [](uint64_t total, uint64_t a, uint64_t b) { return total > a + b ? total - a - b : 0; };
+    counts.pid = s.m_nPid;
+    // SteamVR keeps the last session's totals (and its pid) after the game quits: only a game running now counts
+    if (vr::VRApplications() == nullptr || vr::VRApplications()->GetCurrentSceneProcessId() != s.m_nPid) counts.pid = 0;
+    counts.presents = minus(s.m_nNumFramePresents, s.m_nNumFramePresentsOnStartup, s.m_nNumFramePresentsLoading);
+    counts.reprojected =
+        minus(s.m_nNumReprojectedFrames, s.m_nNumReprojectedFramesOnStartup, s.m_nNumReprojectedFramesLoading);
+    counts.dropped = minus(s.m_nNumDroppedFrames, s.m_nNumDroppedFramesOnStartup, s.m_nNumDroppedFramesLoading);
+    return true;
+}
+
+bool VrOverlay::readRenderRes(RenderRes& res) const {
+    res = RenderRes();
+    if (!connected_ || vr::VRSystem() == nullptr || vr::VRSettings() == nullptr) return false;
+    uint32_t w = 0, h = 0;
+    vr::VRSystem()->GetRecommendedRenderTargetSize(&w, &h);  // for this (background) process: SteamVR's % only
+    if (w == 0 || h == 0) return false;
+    vr::IVRSettings* settings = vr::VRSettings();
+    vr::EVRSettingsError e = vr::VRSettingsError_None;
+    const bool manual = settings->GetBool(vr::k_pch_SteamVR_Section, "supersampleManualOverride", &e);
+    const bool manualOk = e == vr::VRSettingsError_None;
+    const float scale = settings->GetFloat(vr::k_pch_SteamVR_Section, "supersampleScale", &e);
+    if (manualOk && manual && e == vr::VRSettingsError_None && scale > 0) res.steamvrPct = scale * 100.0;
+
+    double axis = 1.0;  // per-axis factor from the game's own setting
+    if (vr::VRApplications() != nullptr) {
+        const uint32_t pid = vr::VRApplications()->GetCurrentSceneProcessId();
+        char key[vr::k_unMaxApplicationKeyLength] = {};
+        if (pid != 0 &&
+            vr::VRApplications()->GetApplicationKeyByProcessId(pid, key, sizeof(key)) == vr::VRApplicationError_None &&
+            key[0] != '\0') {
+            const float pct = settings->GetFloat(key, "resolutionScale", &e);
+            if (e == vr::VRSettingsError_None && pct > 0) {
+                res.gamePct = pct;
+                axis = std::sqrt(pct / 100.0);  // SteamVR's % counts pixels
+            } else {
+                const int32_t fixed = settings->GetInt32(key, "resolutionOverride", &e);
+                if (e == vr::VRSettingsError_None && fixed > 0) {
+                    axis = static_cast<double>(fixed) / static_cast<double>(h);
+                    res.gamePct = axis * axis * 100.0;
+                }
+            }
+        }
+    }
+    res.width = std::round(w * axis);
+    res.height = std::round(h * axis);
+    return true;
+}
+
 bool VrOverlay::readSceneApp(SceneApp& app) const {
     app = SceneApp();
     if (!connected_ || vr::VRApplications() == nullptr) return false;

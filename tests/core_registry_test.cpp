@@ -98,6 +98,65 @@ void testReaders() {
     CHECK(hasProblem(validateRegistry(defs, {{W::None, {1}}}), "not a widget type"));
 }
 
+/** @return the sources a reader's listed metrics come from, each once */
+std::vector<SourceId> readerSources(WidgetType reader) {
+    std::vector<SourceId> sources;
+    for (const uint16_t id : shownBy(reader)) {
+        const MetricDef* d = findMetric(id);
+        if (d != nullptr && std::find(sources.begin(), sources.end(), d->source) == sources.end()) {
+            sources.push_back(d->source);
+        }
+    }
+    return sources;
+}
+
+bool sameSet(std::vector<SourceId> a, std::vector<SourceId> b) {
+    std::sort(a.begin(), a.end());
+    std::sort(b.begin(), b.end());
+    return a == b;
+}
+
+// The Redux cards (from the frame-perf-redux fork): each owns only its own new metrics and lists exactly what it
+// draws of the others'. No audio (the fork's 2200-2206), no PC link
+void testReduxReaders() {
+    using W = WidgetType;
+    using S = SourceId;
+    for (const W w : {W::Overview, W::Memory, W::LinkAudio, W::PowerBattery}) {
+        CHECK(!shownBy(w).empty());
+        for (const uint16_t id : shownBy(w)) {
+            const MetricDef* d = findMetric(id);
+            CHECK(d != nullptr && d->owner != w);
+        }
+    }
+    // What each owns
+    std::vector<uint16_t> overview, memory, other;
+    for (const MetricDef& d : registry()) {
+        if (d.owner == W::Overview) overview.push_back(d.id);
+        if (d.owner == W::Memory) memory.push_back(d.id);
+        if (d.owner == W::LinkAudio || d.owner == W::PowerBattery) other.push_back(d.id);
+    }
+    CHECK(overview == (std::vector<uint16_t> {2000, 2001, 2002, 2003, 2004, 2005, 2006, 2007}));
+    for (const uint16_t id : overview) CHECK(findMetric(id)->source == S::SessionStats);
+    CHECK(memory == std::vector<uint16_t> {metric::kGpuMemGib});
+    CHECK(findMetric(metric::kGpuMemGib)->source == S::GpuMem && findMetric(metric::kGpuMemGib)->intervalMs >= 2000);
+    CHECK(other.empty());
+    for (uint16_t id = 2200; id <= 2206; ++id) CHECK(findMetric(id) == nullptr);  // the audio half is left out
+
+    CHECK(sameSet(readerSources(W::Overview), {S::FrameTiming, S::CpuLoad, S::CpuClock, S::Temps, S::Throttle, S::Fan,
+                                               S::Clock, S::SceneApp}));
+    CHECK(sameSet(readerSources(W::Memory), {S::Ram}));
+    CHECK(sameSet(readerSources(W::LinkAudio), {S::Network}));
+    CHECK(sameSet(readerSources(W::PowerBattery), {S::Power, S::Battery, S::Controllers}));
+    // never the processes, uptime, the panel's own cost or the board temperatures
+    for (const W w : {W::Overview, W::Memory, W::LinkAudio, W::PowerBattery}) {
+        for (const S s : readerSources(w)) {
+            CHECK(s != S::Processes && s != S::Uptime && s != S::SelfCost && s != S::BoardTemps && s != S::SessionLog);
+        }
+    }
+    CHECK(std::string(widgetName(W::Overview)) == "Overview" && std::string(sourceName(S::GpuMem)) == "gpu_mem" &&
+          std::string(sourceName(S::SessionStats)) == "session_stats");
+}
+
 void testFindMetric() {
     const MetricDef* cpu = findMetric(metric::kCpuUsagePct);
     CHECK(cpu != nullptr);
@@ -147,6 +206,7 @@ int main() {
     testCompiledRegistry();
     testBadTable();
     testReaders();
+    testReduxReaders();
     testFindMetric();
     testStore();
     if (failures) std::printf("%d check(s) failed\n", failures);

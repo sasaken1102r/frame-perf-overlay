@@ -425,6 +425,45 @@ void testMissingFiles() {
     }
 }
 
+// The Redux Memory card's GPU share: debugfs dri/N/gem (the render node 128 when 0 isn't there), N/A when no gem
+// file is readable, ReadFailed when the file has no Resident line; read only with the Memory card on the panel
+void testGpuMem() {
+    const std::string root = makeTempRoot();
+    buildTree(root, TreeOptions {});
+    {
+        Rig rig(root);
+        rig.start({WidgetType::Memory});
+        CHECK(rig.sched.runDue(1.0) > 0);
+        NA_IS(rig.store, metric::kGpuMemGib, Reason::SensorMissing);
+    }
+    put(root, "sys/kernel/debug/dri/128/gem",
+        "   flags       id ref  offset   kaddr            size     madv      name\n"
+        "Total:     1311 objects, 1652109312 bytes\n"
+        "Active:      27 objects,  69582848 bytes\n"
+        "Resident:  1016 objects, 1207984128 bytes\n"
+        "Purgeable:    0 objects,         0 bytes\n"
+        "Purged:       0 objects,         0 bytes");
+    {
+        Rig rig(root);
+        rig.start({WidgetType::Memory});
+        CHECK(rig.sched.runDue(1.0) > 0);
+        F32_IS(rig.store, metric::kGpuMemGib, 1207984128.0 / (1024.0 * 1024.0 * 1024.0));
+        F32_IS(rig.store, metric::kRamTotalGib, 16.0);
+        // a file without its summary: ReadFailed, not 0
+        put(root, "sys/kernel/debug/dri/128/gem", "Total:     1311 objects, 1652109312 bytes");
+        CHECK(rig.sched.runDue(7.0) > 0);
+        NA_IS(rig.store, metric::kGpuMemGib, Reason::ReadFailed);
+    }
+    {
+        Rig rig(root);  // the gem file is there but no Memory card: never read
+        rig.start(kAllSystemWidgets);
+        CHECK(rig.sched.runDue(1.0) > 0);
+        CHECK(rig.store.get(metric::kGpuMemGib) == nullptr || !rig.store.get(metric::kGpuMemGib)->ok);
+        CHECK(rig.sched.refCount(SourceId::GpuMem) == 0);
+    }
+    removeTree(root);
+}
+
 /** The intervals of every source in the compiled-in registry, in seconds. */
 void checkIntervals(const Scheduler& sched, double perUpdate) {
     const struct {
@@ -752,6 +791,7 @@ int main() {
     testPlugged();
     testThrottle();
     testMissingFiles();
+    testGpuMem();
     testIntervals();
     testDemand();
     testHiddenPausesReads();

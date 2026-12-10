@@ -196,4 +196,23 @@ double selfWatts(double ownCpuSec, double systemBusySec, double cpuRailsW) {
     return share * cpuRailsW;
 }
 
+// Ported from flamingonads' frame-perf-redux fork (with permission)
+double parseGemResidentBytes(const std::string& text) {
+    // The summary lines follow the per-buffer lines, so look from the end
+    const size_t at = text.rfind("\nResident:");
+    const size_t start = at != std::string::npos ? at + 1 : (text.compare(0, 9, "Resident:") == 0 ? 0 : std::string::npos);
+    if (start == std::string::npos) return kNaN;
+    const size_t end = text.find('\n', start);
+    const std::string line = text.substr(start, end == std::string::npos ? std::string::npos : end - start);
+    const size_t comma = line.find(',');
+    if (comma == std::string::npos) return kNaN;
+    const char* p = line.c_str() + comma + 1;
+    char* stop = nullptr;
+    const double bytes = std::strtod(p, &stop);
+    if (stop == p || bytes < 0 || line.find("bytes", static_cast<size_t>(stop - line.c_str())) == std::string::npos) {
+        return kNaN;
+    }
+    return bytes;
+}
+
 }  // namespace sensor_math

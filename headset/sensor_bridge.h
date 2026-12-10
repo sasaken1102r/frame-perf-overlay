@@ -73,4 +73,8 @@ private:
     void readFrameTiming(double now);
     void readControllers(double now);
     void readProcesses(double now, bool resumed);
+    /** The SessionStats source (the Overview card): SteamVR's running totals and the render resolution. */
+    void readSession(double now);
+    uint32_t sessionPid_ = 0;     ///< the scene process the totals were last read for
+    uint64_t lastDropped_ = 0;    ///< its dropped count then (a rise = "dropped recently")
 };

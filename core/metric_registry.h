@@ -17,8 +17,8 @@
 namespace frame_perf_overlay {
 
 /**
- * Widget types. Stable: they go into saved layouts. Numbers without a widget yet (10, 12, 13, 20-25) are
- * reserved, never reused (20-23: a later port of the Redux widgets keeps their numbers).
+ * Widget types. Stable: they go into saved layouts. Numbers without a widget yet (10, 12, 13, 24, 25) are
+ * reserved, never reused (24, 25: the Redux fork's PC Stats and Streaming cards, which this build leaves out).
  */
 enum class WidgetType : uint8_t {
     None = 0,
@@ -33,10 +33,16 @@ enum class WidgetType : uint8_t {
     Network = 9,
     General = 11,
     Classic = 14,  ///< the 0.3.x fixed panel as one widget: owns nothing, reads what that panel read (widgetReads)
+    // The Redux cards (from the frame-perf-redux fork, same numbers and keys so its layouts load). Only the Redux
+    // built-in layout brings them (isPresetOnly, core/layout.h): the editor's palette doesn't offer them
+    Overview = 20,      ///< fps, the game's session, clock, CPU and GPU frame-time strips
+    Memory = 21,        ///< RAM with the GPU's share
+    LinkAudio = 22,     ///< the Wi-Fi link (the fork's audio half is left out)
+    PowerBattery = 23,  ///< power draw, the USB-C charger, all batteries
 };
 
 /** Number of WidgetType values including None and the reserved gaps (for arrays indexed by type). */
-constexpr size_t kWidgetTypeCount = 15;
+constexpr size_t kWidgetTypeCount = 24;
 static_assert(kWidgetTypeCount <= 32, "the scheduler keeps a bit per widget type in a uint32_t");
 
 /**
@@ -64,6 +70,8 @@ enum class SourceId : uint8_t {
     Uptime,       ///< /proc/uptime
     SelfCost,     ///< own CPU time and memory, CPU rails
     SessionLog,   ///< set once by the session logger at start (last power-off, crash note); never scheduled
+    SessionStats, ///< OpenVR GetCumulativeStats for the scene app, and its render resolution
+    GpuMem,       ///< debugfs dri/N/gem: memory the GPU holds (root:perf 0750 on the Frame; N/A where unreadable)
     Count,
 };
 
@@ -257,6 +265,18 @@ constexpr uint16_t kSelfPowerW = 1114;  ///< estimate, shown with "≈": own sha
 // Set once at start by the session logger, whatever the demand (a full General card shows them)
 constexpr uint16_t kLastPowerOff = 1115;  ///< short string: decoded qcom-pon reason ("Normal restart") or raw hex
 constexpr uint16_t kCrashLogNote = 1116;  ///< short string, "Crash log kept (hh:mm)"; N/A NotConnected when none
+// Overview (widget 20): the scene app's session, from SteamVR's running totals (SessionStats)
+constexpr uint16_t kSessionReprojPct = 2000;   ///< reprojected ÷ presents since the app started (startup, loading left out)
+constexpr uint16_t kSessionDropped = 2001;     ///< i32, dropped frames since the app started
+constexpr uint16_t kSessionDropRecent = 2002;  ///< enum 0 / 1: a frame was dropped since the previous read
+constexpr uint16_t kSessionSeconds = 2003;     ///< i32, since the game session began (SessionTracker)
+constexpr uint16_t kRenderW = 2004;            ///< render resolution per eye, px (SteamVR % and the game's setting applied)
+constexpr uint16_t kRenderH = 2005;
+constexpr uint16_t kRenderVrPct = 2006;        ///< SteamVR's render resolution setting, %; -1 = Auto
+constexpr uint16_t kRenderGamePct = 2007;      ///< the game's own setting as a % of pixels, 100 = none
+// Memory (widget 21)
+constexpr uint16_t kGpuMemGib = 2100;  ///< GEM objects resident (part of RAM used)
+// LinkAudio (widget 22): 2200-2206 are the fork's audio metrics, left out here. Reserved, never reuse them
 }  // namespace metric
 
 /** Values of the per-adapter kNetAdapterBand metric. */

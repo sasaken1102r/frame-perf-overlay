@@ -58,6 +58,21 @@ struct VrEvents {
     }
 };
 
+/** SteamVR's running totals for the scene app (IVRCompositor::GetCumulativeStats). From the frame-perf-redux fork. */
+struct SessionCounts {
+    uint32_t pid = 0;       ///< the process these totals belong to; 0 = not the app running now (no session)
+    uint64_t presents = 0;  ///< frames shown, startup and loading left out
+    uint64_t reprojected = 0;
+    uint64_t dropped = 0;
+};
+
+/** Render resolution per eye with SteamVR's setting and the scene app's own setting applied. From the Redux fork. */
+struct RenderRes {
+    double width = 0, height = 0;
+    double steamvrPct = -1;  ///< SteamVR's render resolution %, -1 = Auto
+    double gamePct = 100;    ///< the scene app's own setting as a % of pixels, 100 = none
+};
+
 /** The app drawing the scene (IVRApplications). */
 struct SceneApp {
     uint32_t pid = 0;  ///< 0 = none (the compositor is showing)
@@ -210,6 +225,21 @@ public:
      * @return false when not connected
      */
     bool readSceneApp(SceneApp& app) const;
+
+    /**
+     * Reads SteamVR's running frame totals for the current scene app (the Overview card's session boxes).
+     * @param counts the result (pid 0: the totals belong to an app that isn't running now)
+     * @return false when not connected
+     */
+    bool readSessionCounts(SessionCounts& counts) const;
+
+    /**
+     * SteamVR's recommended size (its % applied) scaled by the scene app's own setting: a % of pixels
+     * ("resolutionScale", as on a PC) or a fixed size ("resolutionOverride", as on the Frame).
+     * @param res the result
+     * @return false when not connected or SteamVR gives no size
+     */
+    bool readRenderRes(RenderRes& res) const;
 
     /**
      * 診断用: 新しく届いたフレームの生のタイミング（フレーム番号・表示回数・再投影の印など）を

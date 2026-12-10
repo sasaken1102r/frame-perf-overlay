@@ -1,0 +1,15 @@
+   flags       id ref  offset   kaddr            size     madv      name
+   20020000: A  0 ( 2) 00100000 0000000060b9748b 00012288           memptrs
+      vmas: [gpu: vm=00000000b3ae572d, 1000000000000, mapped]
+   20020002: A  0 ( 2) 00100003 00000000a37cf1b6 00032768           ring0
+      vmas: [gpu: vm=00000000b3ae572d, 1000000003000, mapped]
+   20020002: A  0 ( 2) 0010000b 00000000afce5810 00032768           ring1
+      vmas: [gpu: vm=00000000b3ae572d, 100000000b000, mapped]
+   20020002: A  0 ( 2) 00100013 000000002ca37548 00032768           ring2
+      vmas: [gpu: vm=00000000b3ae572d, 1000000013000, mapped]
+	kernel fence:341:2690   signalled
+Total:     1311 objects, 1652109312 bytes
+Active:      27 objects,  69582848 bytes
+Resident:  1016 objects, 1207984128 bytes
+Purgeable:    0 objects,         0 bytes
+Purged:       0 objects,         0 bytes

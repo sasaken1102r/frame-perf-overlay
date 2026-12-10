@@ -28,6 +28,8 @@ constexpr uint32_t kSelfMs = 2000;
 constexpr uint32_t kSceneAppMs = 5000;  // a safety net: the scene-app event updates it at once
 constexpr uint32_t kProcessMs = 2000;   // one /proc scan costs 5-8 ms on the Frame
 constexpr uint32_t kNetMs = 2000;
+constexpr uint32_t kSessionStatsMs = 1000;  // SteamVR's running totals and the render resolution
+constexpr uint32_t kGpuMemMs = 5000;  // debugfs gem: the kernel walks every GPU buffer (~6 ms of system time)
 constexpr uint32_t kSessionLogMs = 60000;  // never read by the scheduler: set once at start (validateRegistry wants one)
 
 const std::vector<MetricDef> kRegistry = {
@@ -204,6 +206,18 @@ const std::vector<MetricDef> kRegistry = {
     {metric::kSelfPowerW, "general.self_power_est_w", "W", W::General, S::SelfCost, kSelfMs, T::F32},
     {metric::kLastPowerOff, "general.last_power_off", "", W::General, S::SessionLog, kSessionLogMs, T::ShortString},
     {metric::kCrashLogNote, "general.crash_log_note", "", W::General, S::SessionLog, kSessionLogMs, T::ShortString},
+    // Overview and Memory: the Redux cards, ported from flamingonads' frame-perf-redux fork (with permission)
+    // Overview (Redux)
+    {metric::kSessionReprojPct, "session.reprojected_pct", "%", W::Overview, S::SessionStats, kSessionStatsMs, T::F32},
+    {metric::kSessionDropped, "session.dropped", "", W::Overview, S::SessionStats, kSessionStatsMs, T::I32},
+    {metric::kSessionDropRecent, "session.dropped_recently", "", W::Overview, S::SessionStats, kSessionStatsMs, T::Enum},
+    {metric::kSessionSeconds, "session.seconds", "s", W::Overview, S::SessionStats, kSessionStatsMs, T::I32},
+    {metric::kRenderW, "render.width_px", "px", W::Overview, S::SessionStats, kSessionStatsMs, T::F32},
+    {metric::kRenderH, "render.height_px", "px", W::Overview, S::SessionStats, kSessionStatsMs, T::F32},
+    {metric::kRenderVrPct, "render.steamvr_pct", "%", W::Overview, S::SessionStats, kSessionStatsMs, T::F32},
+    {metric::kRenderGamePct, "render.game_pct", "%", W::Overview, S::SessionStats, kSessionStatsMs, T::F32},
+    // Memory (Redux)
+    {metric::kGpuMemGib, "memory.gpu_gib", "GiB", W::Memory, S::GpuMem, kGpuMemMs, T::F32},
 };
 
 // Classic draws the 0.3.x fixed panel, so it reads exactly what that panel read: frame timing (and the GPU load
@@ -227,6 +241,41 @@ const std::vector<WidgetReads> kReads = {
          metric::kBatteryPct, metric::kBatteryStatus, metric::kBatteryChargerOnline, metric::kCtrlLeftPct,
          metric::kCtrlLeftCharging, metric::kCtrlRightPct, metric::kCtrlRightCharging, metric::kRamUsedGib,
          metric::kRamTotalGib, metric::kClock,
+     }},
+    // The Redux cards, from flamingonads' frame-perf-redux fork (the fork borrowed whole widgets; here each lists just
+    // what it draws)
+    {W::Overview,
+     {
+         // fps line, the frame-time strips and their budget, the throttle pill
+         metric::kFrameAppFps, metric::kFrameDisplayHz, metric::kFrameThrottled, metric::kFrameCpuMaxMs,
+         metric::kFrameGpuMaxMs,
+         // the strips' load and temperature, the fan, the thermal limit
+         metric::kCpuUsagePct, metric::kGpuBusyPct, metric::kTempCpuC, metric::kTempGpuC, metric::kFanRpm,
+         metric::kThrottleCpu, metric::kThrottleGpu,
+         // the Capped pill: each cluster's current max against its hardware max
+         metric::kCpuCluster0MaxMhz + 0, metric::kCpuCluster0MaxMhz + 1, metric::kCpuCluster0MaxMhz + 2,
+         metric::kCpuCluster0MaxMhz + 3, metric::kCpuCluster0HwMaxMhz + 0, metric::kCpuCluster0HwMaxMhz + 1,
+         metric::kCpuCluster0HwMaxMhz + 2, metric::kCpuCluster0HwMaxMhz + 3,
+         // the clock and the game's name
+         metric::kClock, metric::kSceneAppKey, metric::kSceneAppName,
+     }},
+    {W::Memory, {metric::kRamUsedGib, metric::kRamTotalGib}},
+    {W::LinkAudio,
+     {
+         metric::kNetConnected, metric::kNetHomeWifi, metric::kNetSignalDbm, metric::kNetTxMbps, metric::kNetRxMbps,
+         metric::kNetTxLinkMbps, metric::kNetRxLinkMbps,
+         // the band of whichever adapter carries the link
+         metric::kNetDongleBase + metric::kNetAdapterBand, metric::kNetHomeBase + metric::kNetAdapterBand,
+     }},
+    {W::PowerBattery,
+     {
+         metric::kPowerVphW,
+         // the charger tile
+         metric::kBatteryPlugged, metric::kBatteryUsbType, metric::kBatteryInputW, metric::kBatteryPdOfferedW,
+         metric::kBatteryChargerMode, metric::kBatteryPowerW,
+         // the batteries
+         metric::kBatteryPct, metric::kBatteryStatus, metric::kBatteryTimeToFullS, metric::kBatteryTimeToEmptyS,
+         metric::kCtrlLeftPct, metric::kCtrlRightPct,
      }},
 };
 
@@ -374,6 +423,10 @@ const char* widgetName(WidgetType type) {
         case WidgetType::Network: return "Network";
         case WidgetType::General: return "General";
         case WidgetType::Classic: return "Classic";
+        case WidgetType::Overview: return "Overview";
+        case WidgetType::Memory: return "Memory";
+        case WidgetType::LinkAudio: return "Wi-Fi";
+        case WidgetType::PowerBattery: return "Power & batteries";
     }
     return "unknown";
 }
@@ -400,6 +453,8 @@ const char* sourceName(SourceId source) {
         case SourceId::Uptime: return "uptime";
         case SourceId::SelfCost: return "self_cost";
         case SourceId::SessionLog: return "session_log";
+        case SourceId::SessionStats: return "session_stats";
+        case SourceId::GpuMem: return "gpu_mem";
         case SourceId::Count: break;
     }
     return "unknown";

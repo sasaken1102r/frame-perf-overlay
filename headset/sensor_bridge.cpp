@@ -34,7 +34,8 @@ SensorBridge::SensorBridge(Sensors& sensors, VrOverlay* vr, frame_perf_overlay::
 std::vector<WidgetType> SensorBridge::allWidgets() {
     return {WidgetType::Frame,    WidgetType::Cpu,      WidgetType::GpuRam,  WidgetType::Power,
             WidgetType::Battery,  WidgetType::Temp,     WidgetType::CpuItems, WidgetType::RamItems,
-            WidgetType::Network,  WidgetType::General};
+            WidgetType::Network,  WidgetType::General,  WidgetType::Overview, WidgetType::Memory,
+            WidgetType::LinkAudio, WidgetType::PowerBattery};
 }
 
 void SensorBridge::registerSources(frame_perf_overlay::Scheduler& scheduler) {
@@ -43,6 +44,7 @@ void SensorBridge::registerSources(frame_perf_overlay::Scheduler& scheduler) {
     scheduler.addSource(SourceId::Controllers, [this](double now, bool) { readControllers(now); });
     scheduler.addSource(SourceId::Processes, [this](double now, bool resumed) { readProcesses(now, resumed); });
     scheduler.addSource(SourceId::SceneApp, [this](double now, bool) { refreshSceneApp(now); });
+    scheduler.addSource(SourceId::SessionStats, [this](double now, bool) { readSession(now); });
 }
 
 void SensorBridge::setProcessOptions(const frame_perf_overlay::Layout& layout) {
@@ -178,6 +180,53 @@ std::string SensorBridge::sessionText() const {
                   s.appKey.empty() ? "-" : s.appKey.c_str(), s.appName.empty() ? "-" : s.appName.c_str(),
                   static_cast<long long>(s.startUnix), s.leftUnix != 0 ? ", its app is gone" : "");
     return line;
+}
+
+// From flamingonads' frame-perf-redux fork (its Overview card). The play time is the game session the logs follow
+// (SessionTracker), and a PC stream has no session here: its totals are the stream's, all of it reprojected
+void SensorBridge::readSession(double now) {
+    RenderRes rr;
+    if (vr_ != nullptr && vr_->readRenderRes(rr)) {
+        store_.setF32(metric::kRenderW, rr.width, now);
+        store_.setF32(metric::kRenderH, rr.height, now);
+        store_.setF32(metric::kRenderVrPct, rr.steamvrPct, now);  // -1 = Auto
+        store_.setF32(metric::kRenderGamePct, rr.gamePct, now);
+    } else {
+        for (uint16_t id : {metric::kRenderW, metric::kRenderH, metric::kRenderVrPct, metric::kRenderGamePct}) {
+            store_.setNa(id, vr_ != nullptr ? Reason::NotConnected : Reason::NoSteamVr, now);
+        }
+    }
+    static constexpr uint16_t kIds[] = {metric::kSessionReprojPct, metric::kSessionDropped,
+                                        metric::kSessionDropRecent, metric::kSessionSeconds};
+    SessionCounts c;
+    if (vr_ == nullptr || !vr_->readSessionCounts(c)) {
+        for (uint16_t id : kIds) store_.setNa(id, Reason::NoSteamVr, now);
+        return;
+    }
+    SceneApp app;
+    if (c.pid != 0 && vr_->readSceneApp(app) && app.key == frame_perf_overlay::kPcStreamAppKey) c.pid = 0;
+    if (c.pid == 0) {
+        sessionPid_ = 0;
+        for (uint16_t id : kIds) store_.setNa(id, Reason::NotConnected, now);
+        return;
+    }
+    if (c.pid != sessionPid_) {  // a new game: no "dropped recently" from the previous one's count
+        sessionPid_ = c.pid;
+        lastDropped_ = c.dropped;
+    }
+    store_.setF32(metric::kSessionReprojPct,
+                  c.presents > 0 ? 100.0 * static_cast<double>(c.reprojected) / static_cast<double>(c.presents) : 0.0,
+                  now);
+    store_.setI32(metric::kSessionDropped, static_cast<int32_t>(std::min<uint64_t>(c.dropped, INT32_MAX)), now);
+    store_.setEnum(metric::kSessionDropRecent, c.dropped > lastDropped_ ? 1 : 0, now);
+    lastDropped_ = c.dropped;
+    const frame_perf_overlay::SessionInfo& s = session_.current();
+    if (s.id != 0 && s.leftUnix == 0 && s.startUnix > 0) {
+        const int64_t seconds = static_cast<int64_t>(std::time(nullptr)) - s.startUnix;
+        store_.setI32(metric::kSessionSeconds, static_cast<int32_t>(std::clamp<int64_t>(seconds, 0, INT32_MAX)), now);
+    } else {
+        store_.setNa(metric::kSessionSeconds, Reason::NotSampledYet, now);
+    }
 }
 
 void SensorBridge::readFrameTiming(double now) {

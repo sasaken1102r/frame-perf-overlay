@@ -103,6 +103,7 @@ struct SensorSample {
     double usbInV = kNoValue;             ///< vadc usb_sns (what arrives), only read while plugged in
     double usbInA = kNoValue;             ///< vadc iin_fb, only read while plugged in
     double uptimeS = kNoValue;            ///< /proc/uptime, includes suspend
+    double gpuMemGiB = kNoValue;          ///< debugfs dri/N/gem, resident buffers (the Redux Memory card)
     double selfCpuPct = kNoValue;         ///< own CPU, % of one core, since the previous readSelfCost()
     double selfRssMiB = kNoValue;
     double selfPowerW = kNoValue;         ///< estimate: own share of busy CPU × CPU rails (apc0-2)
@@ -154,6 +155,13 @@ public:
     void readBattery(SensorSample& sample);
     /** /proc/uptime → uptimeS. */
     void readUptime(SensorSample& sample);
+    /**
+     * debugfs dri/N/gem → gpuMemGiB. Opened per read (the kernel walks every GPU buffer to write it, ~250 KB).
+     * /sys/kernel/debug is root:perf 0750 on the Frame (its user is in perf); elsewhere it may be unreadable.
+     */
+    void readGpuMem(SensorSample& sample);
+    /** @return true if discover() found a gem file this process can read */
+    bool hasGpuMem() const { return !gemPath_.empty(); }
     /**
      * Own cost → selfCpuPct, selfRssMiB, selfPowerW. CPU and power are a delta since the previous call: NaN on the
      * first call after resetSelfBaseline().
@@ -217,6 +225,8 @@ private:
     Source srcOnline_, srcUsbType_, srcVoltage_, srcCurrentMax_;
     Source usbInV_, usbInA_;
     Source uptime_, selfStatm_;
+    std::string gemPath_;  ///< debugfs dri/N/gem ("" = none readable)
+    std::string gemText_;  ///< its last read (kept to reuse the allocation)
     std::vector<size_t> cpuRailIdx_;    ///< indexes into powers_ of apc0-2 (the CPU rails), for the self-cost estimate
     bool haveSelfPrev_ = false;
     double prevSelfCpuSec_ = 0.0;

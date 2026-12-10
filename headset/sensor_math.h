@@ -148,4 +148,15 @@ bool parseStatmResident(const char* text, long long& residentPages);
  */
 double selfWatts(double ownCpuSec, double systemBusySec, double cpuRailsW);
 
+// ---------------------------------------------------------------------------------------------
+// Memory (the Redux Memory card)
+
+/**
+ * The bytes the GPU holds, from debugfs dri/N/gem: its "Resident:  1047 objects, 1291186176 bytes" line, near the
+ * end after one line per buffer. From flamingonads' frame-perf-redux fork.
+ * @param text the file's text
+ * @return bytes; NaN if the line isn't there
+ */
+double parseGemResidentBytes(const std::string& text);
+
 }  // namespace sensor_math

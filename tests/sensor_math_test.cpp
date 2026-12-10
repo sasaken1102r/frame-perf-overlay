@@ -369,6 +369,23 @@ void testGeneral() {
     CHECK(isNan(selfWatts(-0.1, 2.0, 4.0)));
 }
 
+// The GPU's resident memory from debugfs dri/N/gem (a cut of the Frame's file: buffer lines, then the totals). The
+// Resident line is what the Redux Memory card shows; the Total line counts swapped-out buffers too
+void testGemResident() {
+    const std::string gem = readFixture("gem.txt");
+    CHECK(near(parseGemResidentBytes(gem), 1207984128.0));
+    CHECK(near(parseGemResidentBytes("Resident:  12 objects, 4096 bytes\n"), 4096.0));  // the first line
+    CHECK(near(parseGemResidentBytes("Resident:  12 objects, 4096 bytes"), 4096.0));     // no newline at the end
+    CHECK(isNan(parseGemResidentBytes("")));
+    CHECK(isNan(parseGemResidentBytes("Total:     1311 objects, 1652109312 bytes\n")));  // no Resident line
+    CHECK(isNan(parseGemResidentBytes("Resident:  12 objects\n")));                      // cut short
+    CHECK(isNan(parseGemResidentBytes("Resident:  12 objects, many bytes\n")));
+    CHECK(isNan(parseGemResidentBytes("Resident:  12 objects, 4096\n")));                // no unit
+    CHECK(isNan(parseGemResidentBytes("x Resident:  12 objects, 4096 bytes\n")));        // not at a line start
+    // a buffer whose name contains "Resident:" doesn't fool it: only a line that starts with it counts
+    CHECK(near(parseGemResidentBytes("   2002: A 0 (2) 0 0 4096 Resident: x\n" + gem), 1207984128.0));
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -384,6 +401,7 @@ int main(int argc, char** argv) {
     testTimeLeft();
     testSag();
     testGeneral();
+    testGemResident();
     if (failures != 0) {
         std::printf("%d check(s) failed\n", failures);
         return 1;

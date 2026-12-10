@@ -354,6 +354,16 @@ void registerSystemSources(frame_perf_overlay::Scheduler& scheduler, Sensors& se
         st.setF32(metric::kSelfRssMib, s.selfRssMiB, now);
         st.setF32(metric::kSelfPowerW, s.selfPowerW, now, nan);
     });
+    // GPU memory for the Redux Memory card (from flamingonads' frame-perf-redux fork)
+    scheduler.addSource(SourceId::GpuMem, [&st, &se](double now, bool) {
+        if (!se.hasGpuMem()) {  // no debugfs gem this user can read: N/A, never a made-up 0
+            st.setNa(metric::kGpuMemGib, Reason::SensorMissing, now);
+            return;
+        }
+        SensorSample s;
+        se.readGpuMem(s);
+        st.setF32(metric::kGpuMemGib, s.gpuMemGiB, now);
+    });
     scheduler.addSource(SourceId::Clock, [&st](double now, bool) {
         const std::time_t t = std::time(nullptr);
         std::tm tm {};
