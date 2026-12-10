@@ -117,7 +117,10 @@ const UiText kJapanese = {
     "名前を変える",
     "削除",
     "新しく作る",
-    "既定に戻す",
+    "プリセット",
+    "プリセット",
+    "クラシック",
+    "カード",
     "もう一度押すと、レイアウトの変更は消えます",
     "もう一度押すと削除",
     "今のレイアウトはどのプロファイルにも保存されていません",
@@ -210,7 +213,8 @@ const UiText kEnglish = {
     // The Profiles page
     "Profiles", "Profiles", "%zu / %zu", "No profiles yet. New profile saves the layout you have now",
     "Active", "unsaved changes",
-    "Use", "Save", "Rename", "Delete", "New profile", "Reset to default",
+    "Use", "Save", "Rename", "Delete", "New profile",
+    "Built-in layouts", "Built-in", "Classic", "Cards",
     "Tap again: the layout's changes are lost", "Tap again to delete",
     "The layout you have now isn't saved in a profile",
     "A profile is the layout only: columns, widgets and their settings. Placement and app settings aren't part of it",
@@ -268,8 +272,8 @@ std::string profileStatusText(Language language, const std::string& what, const 
     if (what == "keyboard-failed") return (en ? "The keyboard didn't open: " : "キーボードを開けませんでした: ") + error;
     if (what == "deleted") return en ? "Deleted " + name : name + " を削除しました";
     if (what == "delete-failed") return en ? "Couldn't delete " + name + ": " + error : name + " を削除できませんでした: " + error;
-    if (what == "reset") return en ? "Layout reset to the default" : "レイアウトを既定に戻しました";
-    if (what == "reset-failed") return (en ? "Couldn't reset: " : "既定に戻せませんでした: ") + error;
+    if (what == "preset") return en ? "Switched to " + name : name + " にしました";
+    if (what == "preset-failed") return en ? "Couldn't switch to " + name + ": " + error : name + " にできませんでした: " + error;
     if (what == "renamed") return en ? "Renamed to " + name : "名前を " + name + " に変えました";
     if (what == "rename-failed") return (en ? "Couldn't rename: " : "名前を変えられませんでした: ") + error;
     return en ? "That profile isn't there any more" : "そのプロファイルはもうありません";
@@ -302,6 +306,12 @@ std::string updateErrorText(Language language, const std::string& error) {
         return en ? "The updater didn't run" : "更新の仕組みが動きませんでした";
     }
     return en ? "Something went wrong" : "うまくいきませんでした";
+}
+
+std::string presetName(const UiText& text, const std::string& key) {
+    if (key == "classic") return text.presetClassic;
+    if (key == "cards") return text.presetCards;
+    return key;
 }
 
 std::string fillFormat(const char* format, std::initializer_list<std::string> values) {

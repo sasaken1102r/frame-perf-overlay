@@ -1,5 +1,5 @@
 // Layout profiles. ProfileStore (round trip, the 8 cap, rename / delete, atomic writes, unsaved tracking) and
-// its use with LayoutAuthority (what a PC's LAYOUT_SET and the Reset button do). POSIX only; works in a temp dir and
+// its use with LayoutAuthority (what a PC's LAYOUT_SET and the built-in layouts' buttons do). POSIX only; works in a temp dir and
 // never touches ~/.config.
 #include "config.h"
 #include "layout.h"
@@ -141,6 +141,7 @@ void roundTrip(const Layout& layout, const char* what) {
 
 void testRoundTrip() {
     roundTrip(frame_perf_overlay::defaultLayout(), "default");
+    roundTrip(frame_perf_overlay::cardLayout(), "cards");
     const Layout full = fullLayout();
     roundTrip(full, "full");
     // The full layout really carries the settings (so a round trip that dropped them would fail above)
@@ -382,6 +383,33 @@ void testUnsaved() {
     rmTree(dir);
 }
 
+// A built-in layout counts as saved when no profile is active (it's always there to come back to); with a profile
+// active, the profile decides
+void testUnsavedBuiltIn() {
+    const std::string dir = makeTempDir();
+    std::vector<std::string> warnings;
+    std::string id, error;
+    ProfileStore store(dir);
+    store.load(warnings);
+    CHECK(store.profiles().empty());
+    for (const frame_perf_overlay::LayoutPreset& p : frame_perf_overlay::layoutPresets()) {
+        Layout live = p.build();
+        live.version = 12;
+        CHECK(!store.unsaved(live, ""));
+        CHECK(!store.unsaved(live, "profile-3"));  // a gone id is no active profile
+        CHECK(store.builtIn(live, "") == p.key);
+    }
+    Layout edited = frame_perf_overlay::cardLayout();
+    edited.columns[1].widgets.pop_back();
+    CHECK(store.unsaved(edited, ""));
+    CHECK(store.builtIn(edited, "").empty());
+    // a profile active: Classic is unsaved against it, and the state line names the profile, not the built-in one
+    CHECK(store.create(make({{W::Frame}}), id, error));
+    CHECK(store.unsaved(frame_perf_overlay::defaultLayout(), id));
+    CHECK(store.builtIn(frame_perf_overlay::defaultLayout(), id).empty());
+    rmTree(dir);
+}
+
 // A profile saved with every widget removed comes back empty (through the editor's path: LayoutAuthority)
 void testEmptyProfile() {
     const std::string dir = makeTempDir();
@@ -413,8 +441,8 @@ void testEmptyProfile() {
     rmTree(dir);
 }
 
-// 6. Reset leaves the profile files alone
-void testResetLeavesProfiles() {
+// 6. The built-in layouts leave the profile files alone: they're in code, never written, and the 8 slots stay free
+void testPresetsLeaveProfiles() {
     const std::string dir = makeTempDir();
     std::vector<std::string> warnings;
     std::string id, error;
@@ -428,20 +456,27 @@ void testResetLeavesProfiles() {
     std::string id2;
     CHECK(store.create(make({{W::Frame}}), id2, error));
     const std::string a = slurp(store.pathOf("profile-1")), b = slurp(store.pathOf("profile-2"));
-    CHECK(!a.empty() && !b.empty());
+    const std::vector<std::string> files = listDir(dir);
+    CHECK(!a.empty() && !b.empty() && files.size() == 2);
     CHECK(!store.unsaved(auth.layout(), id));
 
-    const auto r = auth.trySetLayout(auth.version(), frame_perf_overlay::defaultLayout());
-    CHECK(r.applied());
-    CHECK(auth.layout().sameWidgets(frame_perf_overlay::defaultLayout()));
-    CHECK(slurp(store.pathOf("profile-1")) == a);
-    CHECK(slurp(store.pathOf("profile-2")) == b);
-    CHECK(store.unsaved(auth.layout(), id));
+    for (const frame_perf_overlay::LayoutPreset& p : frame_perf_overlay::layoutPresets()) {
+        // what main.cpp does for a preset button: active_profile cleared, the layout set through the authority
+        config.activeProfile.clear();
+        const auto r = auth.trySetLayout(auth.version(), p.build());
+        CHECK(r.applied());
+        CHECK(auth.layout().sameWidgets(p.build()));
+        CHECK(slurp(store.pathOf("profile-1")) == a);
+        CHECK(slurp(store.pathOf("profile-2")) == b);
+        CHECK(listDir(dir).size() == files.size());
+        CHECK(store.profiles().size() == 2 && store.canCreate());
+        CHECK(!store.unsaved(auth.layout(), config.activeProfile));
+        CHECK(store.builtIn(auth.layout(), config.activeProfile) == p.key);
+    }
     CHECK(store.find(id)->layout.sameWidgets(fullLayout()));
-    CHECK(config.activeProfile == id);  // Reset doesn't deselect it
-    // a stale base is refused and leaves the live layout (Use / Reset sent a stale version)
+    // a stale base is refused and leaves the live layout (Use / a preset sent a stale version)
     CHECK(auth.trySetLayout(auth.version() - 1, fullLayout()).outcome == LayoutAuthority::Outcome::Stale);
-    CHECK(auth.layout().sameWidgets(frame_perf_overlay::defaultLayout()));
+    CHECK(auth.layout().sameWidgets(frame_perf_overlay::layoutPresets().back().build()));
     rmTree(dir);
 }
 
@@ -454,7 +489,8 @@ int main() {
     testFilesInDir();
     testUnsaved();
     testEmptyProfile();
-    testResetLeavesProfiles();
+    testUnsavedBuiltIn();
+    testPresetsLeaveProfiles();
     if (failures == 0) std::printf("profile-store-test: all passed\n");
     return failures == 0 ? 0 : 1;
 }

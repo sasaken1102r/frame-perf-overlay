@@ -16,10 +16,12 @@ struct ProfilesUiState {
     std::vector<Item> items;  ///< by id number
     std::string activeId;     ///< the active profile, "" = none
     /**
-     * Use / Reset would lose the live layout: it differs from the active profile, or (no active profile) it isn't
-     * saved in any profile.
+     * Use / a built-in layout would lose the live layout: it differs from the active profile, or (no active profile)
+     * it is neither saved in a profile nor a built-in layout.
      */
     bool unsaved = false;
+    /** No active profile and the live layout is a built-in one: its key ("classic"); "" otherwise */
+    std::string builtIn;
     size_t maxProfiles = 8;
     std::string status;     ///< the last action's result ("Saved to Gaming"), "" = nothing yet
     uint64_t revision = 0;  ///< bumps whenever anything above changes (redraw)

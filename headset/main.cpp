@@ -101,6 +101,7 @@ struct Options {
     double fakeFps = 0.0;
     std::string fakeWifi;  ///< non-empty: fake the wireless link (dBm, "home:dBm" or "none")
     std::string layoutPath;  ///< --dump-png: draw this layout (a JSON file: a layout object or a whole config)
+    std::string preset;      ///< --dump-png: draw this built-in layout ("classic", "cards")
     int benchCount = 20;     ///< --dump-png: renders to time at the end
     bool verbose = false;
 };
@@ -202,6 +203,7 @@ void printUsage() {
         "  --print [--count N]  without OpenVR, print the readings every second, N times (default 5), and exit\n"
         "  --dump-png PATH      without OpenVR, render the panel to a PNG and exit\n"
         "      --layout FILE    draw this layout instead of the config's (a layout object, or a whole config)\n"
+        "      --preset NAME    draw a built-in layout instead of the config's (classic, cards)\n"
         "      --bench N        then time N more renders and print the average and max (default 20)\n"
         "      --seconds S      collect readings for S seconds first (default 4) so the graphs have data\n"
         "      --fake-frames    fill in fake frame timings and controllers (to check the look)\n"
@@ -308,6 +310,14 @@ bool parseOptions(int argc, char** argv, Options& options) {
             options.fakeEndCard = true;
         } else if (arg == "--fake-wifi" && hasNext) {
             options.fakeWifi = argv[++i];
+        } else if (arg == "--preset" && hasNext) {
+            options.preset = argv[++i];
+            if (frame_perf_overlay::findPreset(options.preset) == nullptr) {
+                std::fprintf(stderr, "--preset wants a built-in layout:");
+                for (const auto& p : frame_perf_overlay::layoutPresets()) std::fprintf(stderr, " %s", p.key);
+                std::fprintf(stderr, "\n");
+                return false;
+            }
         } else if (arg == "--layout" && hasNext) {
             options.layoutPath = argv[++i];
         } else if (arg == "--bench" && hasNext) {
@@ -656,6 +666,7 @@ int runDumpPng(const Options& options) {
     if (!options.language.empty()) parseLanguage(options.language, config.language);
     frame_perf_overlay::Layout layout = config.layout;
     if (!options.layoutPath.empty() && !loadLayoutFile(options.layoutPath, layout)) return 1;
+    if (!options.preset.empty()) layout = frame_perf_overlay::findPreset(options.preset)->build();
     Sensors sensors;
     sensors.discover();
     FontSet fonts;
@@ -1087,8 +1098,8 @@ int runOverlay(const Options& options) {
     ConfigWatcher watcher(options.configPath);
     Config config = watcher.loadInitial();
     if (!config.layoutInFile && !watcher.lastLoadFailed()) {
-        // First run, or a config.json from before the widget grid: write the default layout (two columns, the fixed
-        // panel's readings) so it can be edited. An unparsable file is left alone: the defaults run in memory and
+        // First run, or a config.json from before the widget grid: write the default layout (Classic: the fixed
+        // panel as one widget) so it can be edited. A file that has a layout keeps it. An unparsable file is left alone: the defaults run in memory and
         // the log says why
         std::string error;
         if (watcher.save(config, error)) {
@@ -1155,9 +1166,11 @@ int runOverlay(const Options& options) {
         const Profile* active = profiles.find(config.activeProfile);
         next.activeId = active != nullptr ? active->id : std::string();
         next.unsaved = profiles.unsaved(config.layout, config.activeProfile);
+        next.builtIn = profiles.builtIn(config.layout, config.activeProfile);
         next.maxProfiles = ProfileStore::kMaxProfiles;
         next.status = profileStatus;
         const bool same = next.activeId == profilesUi.activeId && next.unsaved == profilesUi.unsaved &&
+                          next.builtIn == profilesUi.builtIn &&
                           next.status == profilesUi.status && next.items.size() == profilesUi.items.size() &&
                           std::equal(next.items.begin(), next.items.end(), profilesUi.items.begin(),
                                      [](const ProfilesUiState::Item& a, const ProfilesUiState::Item& b) {
@@ -1235,14 +1248,23 @@ int runOverlay(const Options& options) {
                     profileStatus = profileStatusText(config.language, "delete-failed", selectedName, error);
                 }
                 break;
-            case SettingsAction::ProfileReset:  // saved profiles stay as they are until Save
-                ok = setLive(frame_perf_overlay::defaultLayout(), config.activeProfile);
-                profileStatus = profileStatusText(config.language, ok ? "reset" : "reset-failed", "", error);
+            case SettingsAction::ProfilePreset0:  // a built-in layout: profiles untouched, none active after it
+            case SettingsAction::ProfilePreset1:
+            case SettingsAction::ProfilePreset2:
+            case SettingsAction::ProfilePreset3: {
+                const auto& presets = frame_perf_overlay::layoutPresets();
+                const size_t i = static_cast<size_t>(action) - static_cast<size_t>(SettingsAction::ProfilePreset0);
+                if (i >= presets.size()) break;
+                const std::string name = presetName(uiText(config.language), presets[i].key);
+                ok = setLive(presets[i].build(), "");
+                profileStatus = profileStatusText(config.language, ok ? "preset" : "preset-failed", name, error);
                 break;
+            }
             default: break;
         }
+        const bool preset = action >= SettingsAction::ProfilePreset0 && action <= SettingsAction::ProfilePreset3;
         if (!ok && selected == nullptr && action != SettingsAction::ProfileNew && action != SettingsAction::ProfileSave &&
-            action != SettingsAction::ProfileReset) {
+            !preset) {
             profileStatus = profileStatusText(config.language, "gone", "", "");
         }
         std::fprintf(stderr, "[profiles] %s\n", profileStatus.c_str());
@@ -1470,7 +1492,7 @@ int runOverlay(const Options& options) {
                         updater.install();  // returns at once; progress comes from the state file
                     } else if (action == SettingsAction::UpdateDismiss) {
                         updater.dismiss();
-                    } else if (action >= SettingsAction::ProfileNew && action <= SettingsAction::ProfileReset) {
+                    } else if (action >= SettingsAction::ProfileNew && action <= SettingsAction::ProfilePreset3) {
                         handleProfileAction(action, settings.selectedProfileId());
                         refreshProfilesUi();
                         nextPanel = std::min(nextPanel, nowSeconds());  // a new layout shows on the panel now

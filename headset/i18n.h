@@ -145,8 +145,11 @@ struct UiText {
     const char* profileRename;
     const char* profileDelete;
     const char* profileNew;
-    const char* profileReset;        ///< live layout -> the built-in default
-    const char* profileTapAgain;     ///< Use / Reset armed: the live layout's changes would be lost
+    const char* profilePresets;      ///< heading over the built-in layouts' buttons
+    const char* profileBuiltIn;      ///< state line: the live layout is a built-in one ("Built-in: Classic")
+    const char* presetClassic;       ///< built-in layout "classic" (presetName)
+    const char* presetCards;         ///< built-in layout "cards"
+    const char* profileTapAgain;     ///< Use / a built-in layout armed: the live layout's changes would be lost
     const char* profileDeleteAgain;  ///< Delete armed
     const char* profileNotSaved;     ///< no active profile and the live layout isn't saved in any
     const char* profileHint;         ///< what a profile holds
@@ -228,8 +231,8 @@ std::string updateErrorText(Language language, const std::string& error);
  * プロファイルのページの、操作の結果の文言。
  * @param language 言語
  * @param what "saved-as" / "new-failed" / "using" / "use-failed" / "saved-to" / "save-failed" / "keyboard-failed" /
- *             "deleted" / "delete-failed" / "reset" / "reset-failed" / "renamed" / "rename-failed" / "gone"
- * @param name プロファイルの名前（使わない文言もある）
+ *             "deleted" / "delete-failed" / "preset" / "preset-failed" / "renamed" / "rename-failed" / "gone"
+ * @param name プロファイルの名前（"preset" / "preset-failed" では組み込みのレイアウトの名前。使わない文言もある）
  * @param error 失敗の理由（失敗のときだけ使う）
  * @return 文言
  * @example
@@ -237,6 +240,16 @@ std::string updateErrorText(Language language, const std::string& error);
  */
 std::string profileStatusText(Language language, const std::string& what, const std::string& name,
                               const std::string& error);
+
+/**
+ * 組み込みのレイアウト（core/layout の layoutPresets）の、ボタンと状態の行に出す名前。
+ * @param text 文言の表
+ * @param key "classic" / "cards"（知らないキーはそのまま返す）
+ * @return 名前
+ * @example
+ * presetName(uiText(Language::Ja), "cards") // "カード"
+ */
+std::string presetName(const UiText& text, const std::string& key);
 
 /**
  * 文言の表の書式の %s に、値を順に入れる（%s だけの書式用。余った %s は空になる）。

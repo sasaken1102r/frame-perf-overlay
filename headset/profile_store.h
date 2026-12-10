@@ -39,13 +39,22 @@ public:
     bool canCreate() const { return profiles_.size() < kMaxProfiles; }
 
     /**
-     * Whether Use / Reset would lose the live layout ("unsaved changes"): it differs from the active profile, or,
-     * with no active profile, it isn't saved in any. Compares widgets only (not the version), so it follows every
-     * edit (the editor's, a profile's or a file reload's).
+     * Whether Use / a built-in layout would lose the live layout ("unsaved changes"): it differs from the active
+     * profile, or, with no active profile, it is neither saved in a profile nor one of the built-in layouts
+     * (frame_perf_overlay::layoutPresets, which are in code and never written here). Compares widgets only (not the
+     * version), so it follows every edit (the editor's, a profile's or a file reload's).
      * @param live the live layout
      * @param activeId config.activeProfile ("" or an id that's gone = no active profile)
      */
     bool unsaved(const frame_perf_overlay::Layout& live, const std::string& activeId) const;
+
+    /**
+     * The built-in layout the live layout is, for the page's state line ("Built-in: Classic").
+     * @param live the live layout
+     * @param activeId config.activeProfile
+     * @return its key ("classic"), or "" if a profile is active or the layout isn't a built-in one
+     */
+    std::string builtIn(const frame_perf_overlay::Layout& live, const std::string& activeId) const;
 
     /**
      * Saves layout as a new profile, "Profile N" with N the lowest free number.

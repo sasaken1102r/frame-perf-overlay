@@ -100,7 +100,14 @@ const Profile* ProfileStore::find(const std::string& id) const {
 
 bool ProfileStore::unsaved(const frame_perf_overlay::Layout& live, const std::string& activeId) const {
     if (const Profile* active = find(activeId)) return !live.sameWidgets(active->layout);
+    if (frame_perf_overlay::matchingPreset(live) != nullptr) return false;  // a built-in layout is always there
     return std::none_of(profiles_.begin(), profiles_.end(), [&](const Profile& p) { return live.sameWidgets(p.layout); });
+}
+
+std::string ProfileStore::builtIn(const frame_perf_overlay::Layout& live, const std::string& activeId) const {
+    if (find(activeId) != nullptr) return "";
+    const frame_perf_overlay::LayoutPreset* preset = frame_perf_overlay::matchingPreset(live);
+    return preset != nullptr ? preset->key : "";
 }
 
 Profile* ProfileStore::findMutable(const std::string& id) {

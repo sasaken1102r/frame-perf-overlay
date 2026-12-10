@@ -11,6 +11,7 @@
 
 #include <cairo.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <filesystem>
@@ -200,12 +201,22 @@ void testGeometry() {
         const EditorRect a = rig.cardRect({0, i}), b = rig.cardRect({0, i + 1});
         CHECK(a.y + a.h <= b.y);
     }
-    // One chip per type, all inside the palette card
-    CHECK(rig.ed.chips().size() == 10);  // the ten widgets; the reserved numbers have no chip
+    // One chip per type, all inside the palette card, in three rows of up to four (Classic is the eleventh)
+    CHECK(rig.ed.chips().size() == 11);  // the eleven widgets; the reserved numbers have no chip
+    std::vector<double> rows;
     for (const auto& c : rig.ed.chips()) {
         CHECK(c.second.x >= kPaletteCard.x && c.second.x + c.second.w <= kPaletteCard.x + kPaletteCard.w);
         CHECK(c.second.y >= kPaletteCard.y && c.second.y + c.second.h <= kPaletteCard.y + kPaletteCard.h);
+        if (std::find(rows.begin(), rows.end(), c.second.y) == rows.end()) rows.push_back(c.second.y);
+        for (const auto& o : rig.ed.chips()) {  // no two chips overlap
+            if (&o == &c) continue;
+            const bool apart = o.second.x >= c.second.x + c.second.w || c.second.x >= o.second.x + o.second.w ||
+                               o.second.y >= c.second.y + c.second.h || c.second.y >= o.second.y + o.second.h;
+            CHECK(apart);
+        }
     }
+    CHECK(rows.size() == 3);
+    CHECK(rig.ed.chips().back().first == W::Classic);
     // 8 columns: no "new column" lane
     Rig wide(make({{W::Frame}, {W::Cpu}, {W::Power}, {W::Battery}, {W::Temp}, {W::General}, {W::GpuRam}, {W::Network}}));
     CHECK(wide.ed.lanes().size() == 8);
@@ -620,11 +631,13 @@ void testChipAddsOnce() {
 void testUnofferedChips() {
     // Only the widgets this version has get a chip; None and the reserved numbers don't
     CHECK(!frame_perf_overlay::isOfferedInPalette(W::None));
-    for (const int reserved : {10, 12, 13}) CHECK(!frame_perf_overlay::isOfferedInPalette(static_cast<W>(reserved)));
+    for (const int reserved : {10, 12, 13, 20, 21, 22, 23, 24, 25}) {
+        CHECK(!frame_perf_overlay::isOfferedInPalette(static_cast<W>(reserved)));
+    }
     Rig rig(baseLayout(2));
     for (const auto& chip : rig.ed.chips()) CHECK(frame_perf_overlay::isOfferedInPalette(chip.first));
     for (const W type : {W::Frame, W::Cpu, W::GpuRam, W::Power, W::Battery, W::Temp, W::CpuItems, W::RamItems, W::Network,
-                         W::General}) {
+                         W::General, W::Classic}) {
         bool found = false;
         for (const auto& chip : rig.ed.chips()) found = found || chip.first == type;
         CHECK(found);
@@ -710,7 +723,7 @@ void testSettingsButtons() {
     // Which buttons show for which widget: Remove always, Compact where the card has extra rows, items / sum / hide
     // for the process lists
     for (const W type : {W::Frame, W::Cpu, W::GpuRam, W::Power, W::Battery, W::Temp, W::CpuItems, W::RamItems, W::Network,
-                         W::General}) {
+                         W::General, W::Classic}) {
         Rig rig(make({{type}}));
         rig.tap(rig.centre({0, 0}));
         const bool compact = frame_perf_overlay::hasCompactView(type);
@@ -901,7 +914,7 @@ void testProfilesReviewFixes() {
     panel.render(cfg, service, {}, ui);
     double ux = 0, uy = 0, rx = 0, ry = 0, qx = 0, qy = 0;
     CHECK(panel.buttonCenter(SettingsAction::ProfileUse, ux, uy));
-    CHECK(panel.buttonCenter(SettingsAction::ProfileReset, rx, ry));
+    CHECK(panel.buttonCenter(SettingsAction::ProfilePreset0, rx, ry));
     CHECK(panel.buttonCenter(SettingsAction::Quit, qx, qy));
 
     // ...then a PC's edit lands before the next draw: the agent passes the current state before the press
@@ -910,9 +923,9 @@ void testProfilesReviewFixes() {
     panel.pointerUp(ux, uy);
     CHECK(panel.pointerDown(ux, uy, 11) == SettingsAction::ProfileUse);
     panel.pointerUp(ux, uy);
-    CHECK(panel.pointerDown(rx, ry, 12) == SettingsAction::None);  // Reset the same
+    CHECK(panel.pointerDown(rx, ry, 12) == SettingsAction::None);  // a built-in layout the same
     panel.pointerUp(rx, ry);
-    CHECK(panel.pointerDown(rx, ry, 13) == SettingsAction::ProfileReset);
+    CHECK(panel.pointerDown(rx, ry, 13) == SettingsAction::ProfilePreset0);
     panel.pointerUp(rx, ry);
 
     // Use → Quit → Use: Quit (an early return) cancels the armed Use, so the last tap only arms again
@@ -1008,23 +1021,36 @@ void testProfilesPanel() {
     CHECK(panel.pointerDown(dx, dy, 320.5) == SettingsAction::None);
     panel.pointerUp(dx, dy);
 
-    // Reset with unsaved changes is two taps too
-    double zx, zy;
-    CHECK(centre(SettingsAction::ProfileReset, zx, zy));
+    // A built-in layout with unsaved changes is two taps too: one button per preset (Classic | Cards), in a row
+    // under New / Save, none past the ones this build has
+    double zx, zy, cx2, cy2;
+    CHECK(centre(SettingsAction::ProfilePreset0, zx, zy));
+    CHECK(centre(SettingsAction::ProfilePreset1, cx2, cy2));
+    CHECK(zy == cy2 && zx < cx2);
+    double nx, ny;
+    CHECK(centre(SettingsAction::ProfileNew, nx, ny) && ny < zy);
+    CHECK(!panel.buttonCenter(SettingsAction::ProfilePreset2, x, y) && !panel.buttonCenter(SettingsAction::ProfilePreset3, x, y));
     CHECK(panel.pointerDown(zx, zy, 400) == SettingsAction::None);
     panel.pointerUp(zx, zy);
-    CHECK(panel.pointerDown(zx, zy, 401) == SettingsAction::ProfileReset);
+    CHECK(panel.pointerDown(zx, zy, 401) == SettingsAction::ProfilePreset0);
     panel.pointerUp(zx, zy);
+    // arming Classic then tapping Cards arms Cards, it doesn't confirm Classic
+    CHECK(panel.pointerDown(zx, zy, 402) == SettingsAction::None);
+    panel.pointerUp(zx, zy);
+    CHECK(panel.pointerDown(cx2, cy2, 402.5) == SettingsAction::None);
+    panel.pointerUp(cx2, cy2);
+    CHECK(panel.pointerDown(cx2, cy2, 403) == SettingsAction::ProfilePreset1);
+    panel.pointerUp(cx2, cy2);
 
-    // unsaved = false: Use and Reset go through on the first tap; Delete still needs two
+    // unsaved = false: Use and the built-in layouts go through on the first tap; Delete still needs two
     ui.unsaved = false;
     ui.revision++;
     panel.render(cfg, service, {}, ui);
     CHECK(centre(SettingsAction::ProfileUse, x, y));
     CHECK(panel.pointerDown(x, y, 500) == SettingsAction::ProfileUse);
     panel.pointerUp(x, y);
-    CHECK(centre(SettingsAction::ProfileReset, zx, zy));
-    CHECK(panel.pointerDown(zx, zy, 501) == SettingsAction::ProfileReset);
+    CHECK(centre(SettingsAction::ProfilePreset1, zx, zy));
+    CHECK(panel.pointerDown(zx, zy, 501) == SettingsAction::ProfilePreset1);
     panel.pointerUp(zx, zy);
     CHECK(centre(SettingsAction::ProfileDelete, dx, dy));
     CHECK(panel.pointerDown(dx, dy, 502) == SettingsAction::None);

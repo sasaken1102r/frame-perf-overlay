@@ -75,8 +75,8 @@ enum class SettingsAction {
     // Dashboard pages
     PageLayout,      ///< show the layout editor (handled inside the panel)
     PagePlacement,   ///< show the placement cards (handled inside the panel)
-    // The Profiles page. The caller does them on selectedProfileId(); Use / Reset with unsaved changes and Delete
-    // only come back on the second tap
+    // The Profiles page. The caller does them on selectedProfileId(); Use / a built-in layout with unsaved changes
+    // and Delete only come back on the second tap
     PageProfiles,     ///< show the Profiles page (handled inside the panel)
     ProfileRow0,      ///< select row 0-7 (ProfileRow0 + i; handled inside the panel)
     ProfileRow1,
@@ -91,7 +91,10 @@ enum class SettingsAction {
     ProfileSave,      ///< overwrite the active profile with the live layout
     ProfileRename,    ///< SteamVR's keyboard for the selected profile's name
     ProfileDelete,    ///< delete the selected profile
-    ProfileReset,     ///< live layout -> the built-in default (profiles untouched)
+    ProfilePreset0,   ///< live layout -> built-in layout 0-3 (ProfilePreset0 + i, layoutPresets() order; profiles
+    ProfilePreset1,   ///< untouched, active_profile cleared)
+    ProfilePreset2,
+    ProfilePreset3,
     // Room (Attachment::Detached)
     AttachDetached,   ///< pin the panel in the room (the caller places it in front when it has no pose yet)
     BringInFront,     ///< 1 m in front of the HMD (the caller does it: it needs the HMD pose)
@@ -193,8 +196,8 @@ public:
     void selectProfile(const std::string& id) { selectedProfile_ = id; }
 
     /**
-     * Whether the live layout has unsaved changes right now. Call before each pointerDown: Use / Reset ask for a
-     * second tap on this, not on the state the page was last drawn with (a file reload may have come in since).
+     * Whether the live layout has unsaved changes right now. Call before each pointerDown: Use / the built-in layouts
+     * ask for a second tap on this, not on the state the page was last drawn with (a file reload may have come in since).
      */
     void setProfilesUnsaved(bool unsaved) { lastProfiles_.unsaved = unsaved; }
 

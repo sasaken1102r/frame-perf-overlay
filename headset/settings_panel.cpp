@@ -4,6 +4,7 @@
 #include "detached.h"  // Room
 #include "draw.h"
 #include "i18n.h"
+#include "layout.h"  // layoutPresets
 #include "placement.h"
 #include "theme.h"
 
@@ -80,6 +81,13 @@ constexpr double kProfRowGap = 4;
 constexpr double kProfRowY0 = kCardY + 64;
 constexpr double kProfCard2X = kPad + kProfListW + kCardGap;
 constexpr double kProfCard2W = kWidth - kPad - kProfCard2X;
+constexpr int kMaxPresetButtons = 4;  // ProfilePreset0-3
+
+/** @return the built-in layout a Profiles page button picks (0-3), -1 for any other action */
+int presetIndex(SettingsAction action) {
+    const int i = static_cast<int>(action) - static_cast<int>(SettingsAction::ProfilePreset0);
+    return i >= 0 && i < kMaxPresetButtons ? i : -1;
+}
 
 constexpr double kNudgeM = 0.02;       // 頭: 上下左右の微調整（m）
 constexpr double kDepthStepM = 0.05;   // 頭: 前後の微調整（m）
@@ -538,7 +546,10 @@ bool applySettingsAction(SettingsAction action, Config& config, double angleStep
         case SettingsAction::ProfileSave:
         case SettingsAction::ProfileRename:
         case SettingsAction::ProfileDelete:
-        case SettingsAction::ProfileReset:
+        case SettingsAction::ProfilePreset0:
+        case SettingsAction::ProfilePreset1:
+        case SettingsAction::ProfilePreset2:
+        case SettingsAction::ProfilePreset3:
         case SettingsAction::BringInFront:  // needs the HMD pose: the caller does it
         case SettingsAction::PageLogs:      // the page is the panel's own state
         case SettingsAction::RecordOn:      // Direct Record and Direct Save are the caller's (never saved)
@@ -736,8 +747,16 @@ std::string SettingsPanel::labelOf(SettingsAction action, const UiText& text) co
         case SettingsAction::ProfileSave: return text.profileSave;
         case SettingsAction::ProfileRename: return text.profileRename;
         case SettingsAction::ProfileUse:
-        case SettingsAction::ProfileReset: {
-            if (profileArmed_ != action) return action == SettingsAction::ProfileUse ? text.profileUse : text.profileReset;
+        case SettingsAction::ProfilePreset0:
+        case SettingsAction::ProfilePreset1:
+        case SettingsAction::ProfilePreset2:
+        case SettingsAction::ProfilePreset3: {
+            if (profileArmed_ != action) {
+                if (action == SettingsAction::ProfileUse) return text.profileUse;
+                const size_t i = static_cast<size_t>(presetIndex(action));
+                const auto& presets = frame_perf_overlay::layoutPresets();
+                return i < presets.size() ? presetName(text, presets[i].key) : std::string();
+            }
             const std::string again = text.profileTapAgain;  // "Tap again: ..." -> "Tap again" on the button
             return again.substr(0, again.find(':'));
         }
@@ -831,15 +850,15 @@ SettingsAction SettingsPanel::pointerDown(double x, double y, double now) {
     }
     // ここまで来たら確認の表示は終わり（Yes で実行するときも、ほかのボタンを押して取り消すときも）
     updateConfirmArmed_ = false;
-    // Profiles page. A row selects; Delete always, and Use / Reset when the live layout would be lost, need a
-    // second tap within kQuitConfirmSec. Any other press cancels a pending one
+    // Profiles page. A row selects; Delete always, and Use / a built-in layout when the live layout would be lost,
+    // need a second tap within kQuitConfirmSec. Any other press cancels a pending one
     if (pressed_ >= SettingsAction::ProfileRow0 && pressed_ <= SettingsAction::ProfileRow7) {
         const size_t row = static_cast<size_t>(pressed_) - static_cast<size_t>(SettingsAction::ProfileRow0);
         if (row < profileRowIds_.size()) selectedProfile_ = profileRowIds_[row];
         profileArmed_ = SettingsAction::None;
         return SettingsAction::None;
     }
-    if (pressed_ == SettingsAction::ProfileUse || pressed_ == SettingsAction::ProfileReset ||
+    if (pressed_ == SettingsAction::ProfileUse || presetIndex(pressed_) >= 0 ||
         pressed_ == SettingsAction::ProfileDelete) {
         const bool twoTaps = pressed_ == SettingsAction::ProfileDelete || lastProfiles_.unsaved;
         if (twoTaps && !(profileArmed_ == pressed_ && now <= profileArmedUntil_)) {
@@ -1493,12 +1512,23 @@ void SettingsPanel::drawProfilesPage(const Pen& pen, const UiText& text, const P
     drawProfileButton(pen, text, SettingsAction::ProfileUse, x, row0, bw, haveSelected, true);
     drawProfileButton(pen, text, SettingsAction::ProfileRename, x + bw + kGap, row0, bw, haveSelected, false);
     drawProfileButton(pen, text, SettingsAction::ProfileDelete, x + 2 * (bw + kGap), row0, bw, haveSelected, false);
-    drawProfileButton(pen, text, SettingsAction::ProfileNew, x, row1, bw, profiles.items.size() < profiles.maxProfiles,
-                      false);
-    drawProfileButton(pen, text, SettingsAction::ProfileSave, x + bw + kGap, row1, bw, haveActive, false);
-    drawProfileButton(pen, text, SettingsAction::ProfileReset, x + 2 * (bw + kGap), row1, bw, true, false);
+    const double halfW = (w - kGap) / 2;
+    drawProfileButton(pen, text, SettingsAction::ProfileNew, x, row1, halfW,
+                      profiles.items.size() < profiles.maxProfiles, false);
+    drawProfileButton(pen, text, SettingsAction::ProfileSave, x + halfW + kGap, row1, halfW, haveActive, false);
+    // The built-in layouts, one button each in layoutPresets() order (read-only: they never become profile files)
+    const double presetsLabelY = row1 + kButtonH + 34;
+    pen.text(x, presetsLabelY, text.profilePresets, fitSize(pen, text.profilePresets, 18, 12, w, false), kTextMuted);
+    const double row2 = presetsLabelY + 12;
+    const auto& presets = frame_perf_overlay::layoutPresets();
+    const int presetCount = std::min(static_cast<int>(presets.size()), kMaxPresetButtons);
+    const double pw = presetCount > 0 ? (w - (presetCount - 1) * kGap) / presetCount : w;
+    for (int i = 0; i < presetCount; ++i) {
+        const auto action = static_cast<SettingsAction>(static_cast<int>(SettingsAction::ProfilePreset0) + i);
+        drawProfileButton(pen, text, action, x + i * (pw + kGap), row2, pw, true, false);
+    }
 
-    double y = row1 + kButtonH + 40;
+    double y = row2 + kButtonH + 36;
     std::string state;
     Color stateColor = kTextMuted;
     if (haveActive) {
@@ -1509,6 +1539,8 @@ void SettingsPanel::drawProfilesPage(const Pen& pen, const UiText& text, const P
         state = std::string(text.profileActive) + ": " + activeName +
                 (profiles.unsaved ? std::string(" · ") + text.profileUnsaved : std::string());
         if (profiles.unsaved) stateColor = kWarn;
+    } else if (!profiles.builtIn.empty()) {
+        state = std::string(text.profileBuiltIn) + ": " + presetName(text, profiles.builtIn);
     } else if (profiles.unsaved) {
         state = text.profileNotSaved;
         stateColor = kWarn;
@@ -1517,7 +1549,7 @@ void SettingsPanel::drawProfilesPage(const Pen& pen, const UiText& text, const P
         pen.text(x, y, state, fitSize(pen, state, 19, 13, w, true), stateColor, true);
         y += 30;
     }
-    if (profileArmed_ == SettingsAction::ProfileUse || profileArmed_ == SettingsAction::ProfileReset) {
+    if (profileArmed_ == SettingsAction::ProfileUse || presetIndex(profileArmed_) >= 0) {
         pen.text(x, y, text.profileTapAgain, fitSize(pen, text.profileTapAgain, 18, 12, w, true), kDanger, true);
         y += 28;
     }
