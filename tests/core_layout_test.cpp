@@ -1,5 +1,6 @@
 // core/ layout tests: JSON round trip, bad input, and "widget off -> source refs drop" (no platform code).
 #include "layout.h"
+#include "layout_edit.h"
 #include "scheduler.h"
 
 #include <cstdio>
@@ -62,14 +63,17 @@ void testDefaultLayout() {
     CHECK(hasCompactView(W::Frame) && hasCompactView(W::Network) && hasCompactView(W::General) && !hasCompactView(W::GpuRam));
 }
 
-// The built-in layouts: Classic then Cards, found by key and recognised by their widgets
+// The built-in layouts: Classic, Cards, Redux, found by key and recognised by their widgets
 void testPresets() {
     const std::vector<LayoutPreset>& presets = layoutPresets();
-    CHECK(presets.size() == 2);
-    CHECK(presets.size() >= 2 && std::string(presets[0].key) == "classic" && std::string(presets[1].key) == "cards");
+    CHECK(presets.size() == 3);
+    CHECK(presets.size() >= 3 && std::string(presets[0].key) == "classic" && std::string(presets[1].key) == "cards" &&
+          std::string(presets[2].key) == "redux");
     CHECK(findPreset("classic") != nullptr && findPreset("classic")->build().sameWidgets(defaultLayout()));
     CHECK(findPreset("cards") != nullptr && findPreset("cards")->build().sameWidgets(cardLayout()));
-    CHECK(findPreset("redux") == nullptr && findPreset("") == nullptr);
+    CHECK(findPreset("redux") != nullptr && findPreset("redux")->build().sameWidgets(reduxLayout()));
+    CHECK(findPreset("streaming") == nullptr && findPreset("") == nullptr);
+    CHECK(matchingPreset(reduxLayout()) == findPreset("redux"));
 
     Layout classic = defaultLayout();
     classic.version = 77;  // the version doesn't matter
@@ -81,9 +85,79 @@ void testPresets() {
     CHECK(matchingPreset(Layout {}) == nullptr);
 }
 
+// Redux: one column of its four cards, none with a Compact switch, none offered by the palette
+void testReduxLayout() {
+    const Layout redux = reduxLayout();
+    CHECK(redux.version == 1);
+    CHECK(redux.columns.size() == 1 &&
+          sameTypes(redux.columns[0], {W::Overview, W::Memory, W::LinkAudio, W::PowerBattery}));
+    // the fork's numbers, so its saved layouts mean the same here
+    CHECK(static_cast<int>(W::Overview) == 20 && static_cast<int>(W::Memory) == 21 &&
+          static_cast<int>(W::LinkAudio) == 22 && static_cast<int>(W::PowerBattery) == 23);
+    for (const W type : {W::Overview, W::Memory, W::LinkAudio, W::PowerBattery}) {
+        CHECK(isPresetOnly(type));
+        CHECK(!hasCompactView(type) && !isProcessList(type));
+        CHECK(!isOfferedInPalette(type));
+        CHECK(!canAdd(Layout {}, type));
+        CHECK(widgetKey(type) != nullptr);
+    }
+    for (const W type : {W::Frame, W::Cpu, W::GpuRam, W::Power, W::Battery, W::Temp, W::CpuItems, W::RamItems,
+                         W::Network, W::General, W::Classic}) {
+        CHECK(!isPresetOnly(type) && isOfferedInPalette(type));
+    }
+    // the fork's PC cards (24, 25) stay reserved: no key here
+    CHECK(widgetKey(static_cast<W>(24)) == nullptr && widgetKey(static_cast<W>(25)) == nullptr);
+    CHECK(enabledCompact(redux) == std::vector<bool>(4, false));
+
+    // A layout holding them edits like any other: move one, remove one
+    Layout edited = redux;
+    CHECK(moveWidget(edited, {0, 3}, 0, 0));  // Power & batteries to the top
+    CHECK(sameTypes(edited.columns[0], {W::PowerBattery, W::Overview, W::Memory, W::LinkAudio}));
+    CHECK(matchingPreset(edited) == nullptr);
+    CHECK(removeWidget(edited, {0, 2}));
+    CHECK(sameTypes(edited.columns[0], {W::PowerBattery, W::Overview, W::LinkAudio}));
+    CHECK(!canAdd(edited, W::Memory));  // gone until the preset brings it back
+    CHECK(insertWidget(edited, newInstance(W::Memory, edited), 0, 1));  // a move puts it back the same way
+}
+
+// The fork's own layout file (its default, with its Streaming card) loads: the Streaming card is skipped with a
+// warning and what's left is the Redux layout
+void testForkLayoutLoads() {
+    Layout out;
+    std::vector<std::string> warnings;
+    std::string error;
+    CHECK(parseLayoutText(R"({ "version": 7, "columns": [ [ { "type": "overview" }, { "type": "memory" }, )"
+                          R"({ "type": "streaming" }, { "type": "link_audio" }, { "type": "power_battery" } ] ] })",
+                          out, warnings, error));
+    CHECK(out.version == 7);
+    CHECK(out.sameWidgets(reduxLayout()));
+    CHECK(matchingPreset(out) == findPreset("redux"));
+    CHECK(warnings.size() == 1 && warnings[0].find("streaming") != std::string::npos);
+
+    // the fork's PC column and a Redux card next to the others' cards
+    warnings.clear();
+    CHECK(parseLayoutText(R"({"columns":[[{"type":"pc_stats"},{"type":"memory"}],[{"type":"frame","compact":false},)"
+                          R"({"type":"power_battery"}]]})",
+                          out, warnings, error));
+    CHECK(out.columns.size() == 2);
+    CHECK(sameTypes(out.columns[0], {W::Memory}) && sameTypes(out.columns[1], {W::Frame, W::PowerBattery}));
+    CHECK(!out.columns[1].widgets[0].compact);
+    CHECK(warnings.size() == 1);
+
+    // and writes back the same keys, with no "compact" (they have no Compact switch)
+    const std::string json = layoutToJson(reduxLayout(), 0);
+    CHECK(json.find("\"overview\"") != std::string::npos && json.find("\"link_audio\"") != std::string::npos &&
+          json.find("\"power_battery\"") != std::string::npos && json.find("\"memory\"") != std::string::npos);
+    CHECK(json.find("compact") == std::string::npos);
+    // a "compact" key on them is unknown: a warning, the card still loads
+    warnings.clear();
+    CHECK(parseLayoutText(R"({"columns":[[{"type":"overview","compact":true}]]})", out, warnings, error));
+    CHECK(sameTypes(out.columns[0], {W::Overview}) && warnings.size() == 1);
+}
+
 void testRoundTrip() {
     // the built-in layouts, compact and indented
-    for (const Layout& def : {defaultLayout(), cardLayout()}) {
+    for (const Layout& def : {defaultLayout(), cardLayout(), reduxLayout()}) {
         for (const int indent : {0, 2}) {
             Layout back;
             std::vector<std::string> warnings;
@@ -363,6 +437,8 @@ int main() {
     testReadoutSettings();
     testDefaultLayout();
     testPresets();
+    testReduxLayout();
+    testForkLayoutLoads();
     testRoundTrip();
     testBadInput();
     testCleanedUpOnLoad();

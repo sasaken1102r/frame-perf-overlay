@@ -28,6 +28,11 @@ const KeyName kKeys[] = {
     {WidgetType::Network, "network"},
     {WidgetType::General, "general"},
     {WidgetType::Classic, "classic"},
+    // The Redux cards: the fork's keys, so its layouts load
+    {WidgetType::Overview, "overview"},
+    {WidgetType::Memory, "memory"},
+    {WidgetType::LinkAudio, "link_audio"},
+    {WidgetType::PowerBattery, "power_battery"},
 };
 
 WidgetInstance instance(WidgetType type, bool compact = true) {
@@ -60,6 +65,11 @@ bool isProcessList(WidgetType type) {
     return type == WidgetType::CpuItems || type == WidgetType::RamItems;
 }
 
+bool isPresetOnly(WidgetType type) {
+    return type == WidgetType::Overview || type == WidgetType::Memory || type == WidgetType::LinkAudio ||
+           type == WidgetType::PowerBattery;
+}
+
 Layout defaultLayout() {
     Layout layout;
     layout.version = 1;
@@ -82,11 +92,22 @@ Layout cardLayout() {
     return layout;
 }
 
+Layout reduxLayout() {
+    using W = WidgetType;
+    Layout layout;
+    layout.version = 1;
+    layout.columns.resize(1);
+    layout.columns[0].widgets = {instance(W::Overview), instance(W::Memory), instance(W::LinkAudio),
+                                 instance(W::PowerBattery)};
+    return layout;
+}
+
 const std::vector<LayoutPreset>& layoutPresets() {
     // A new preset is one line here (and its button name in headset/i18n.cpp's presetName)
     static const std::vector<LayoutPreset> kPresets = {
         {"classic", defaultLayout},
         {"cards", cardLayout},
+        {"redux", reduxLayout},
     };
     return kPresets;
 }

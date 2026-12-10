@@ -50,6 +50,13 @@ bool compactWhenMissing(WidgetType type);
 /** @return true for CPU items and RAM items (the process lists) */
 bool isProcessList(WidgetType type);
 
+/**
+ * @return true for the Redux cards (Overview, Memory, Wi-Fi, Power & batteries): only the Redux built-in layout
+ *         brings them. A layout holding them loads, saves and edits like any other (move, remove), but the editor's
+ *         palette doesn't offer them
+ */
+bool isPresetOnly(WidgetType type);
+
 /** One column, top to bottom. */
 struct LayoutColumn {
     std::vector<WidgetInstance> widgets;
@@ -84,9 +91,16 @@ Layout defaultLayout();
  */
 Layout cardLayout();
 
+/**
+ * The Redux layout, from flamingonads' frame-perf-redux fork: one column of Overview, Memory, Wi-Fi and Power &
+ * batteries (the fork's Streaming card, which needs its PC helper, is left out).
+ * @return the layout, version 1
+ */
+Layout reduxLayout();
+
 /** A built-in layout: the Profiles page's buttons and --dump-png --preset. Read-only, in code: never a file. */
 struct LayoutPreset {
-    const char* key;   ///< "classic", "cards": stable (the --preset name; the headset names it in its language)
+    const char* key;   ///< "classic", "cards", "redux": stable (the --preset name; the headset names it in its language)
     Layout (*build)();
 };
 

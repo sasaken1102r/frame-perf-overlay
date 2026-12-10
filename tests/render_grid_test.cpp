@@ -227,7 +227,8 @@ void testCompactHeights() {
 }
 
 void testTitles() {
-    for (const W type : {W::Frame, W::Cpu, W::GpuRam, W::Power, W::Battery, W::Temp, W::Network, W::General, W::Classic}) {
+    for (const W type : {W::Frame, W::Cpu, W::GpuRam, W::Power, W::Battery, W::Temp, W::Network, W::General, W::Classic,
+                         W::Overview, W::Memory, W::LinkAudio, W::PowerBattery}) {
         for (const WidgetLanguage language : {WidgetLanguage::En, WidgetLanguage::Ja}) {
             const char* title = widgetTitle(inst(type), language);
             CHECK(title != nullptr && title[0] != '\0');
@@ -239,7 +240,8 @@ void testTitles() {
 
 void testEmptyStoreAllTypes() {
     MetricStore store;  // everything N/A NotSampledYet
-    for (const W type : {W::Frame, W::Cpu, W::GpuRam, W::Power, W::Battery, W::Temp, W::Network, W::General, W::Classic}) {
+    for (const W type : {W::Frame, W::Cpu, W::GpuRam, W::Power, W::Battery, W::Temp, W::Network, W::General, W::Classic,
+                         W::Overview, W::Memory, W::LinkAudio, W::PowerBattery}) {
         CHECK(!renderPx(oneWidget(inst(type)), store).empty());
         if (hasCompactView(type)) CHECK(!renderPx(oneWidget(inst(type, true)), store).empty());
     }
@@ -640,6 +642,192 @@ void testClassicClockRedraws() {
     MetricStore otherDay = store;
     otherDay.setText(metric::kClock, "2027-01-01 21:08:00", 2.0);
     CHECK(renderPx(defaultLayout(), store) == renderPx(defaultLayout(), otherDay));
+}
+
+// ---- Redux: the cards from the frame-perf-redux fork ----
+
+/** A store with what the Redux cards show: a game running (or not), GPU memory readable (or not), on battery. */
+MetricStore reduxStore(double t, bool game, bool gpuMem) {
+    MetricStore s;
+    s.setF32(metric::kFrameAppFps, 90, t);
+    s.setF32(metric::kFrameDisplayHz, 90, t);
+    s.setEnum(metric::kFrameThrottled, 0, t);
+    s.setF32(metric::kFrameCpuMaxMs, 6.5, t);
+    s.setF32(metric::kFrameGpuMaxMs, 9.8, t);
+    s.setF32(metric::kCpuUsagePct, 27, t);
+    s.setF32(metric::kGpuBusyPct, 66, t);
+    s.setF32(metric::kTempCpuC, 63, t);
+    s.setF32(metric::kTempGpuC, 46, t);
+    s.setF32(metric::kFanRpm, 4334, t);
+    s.setEnum(metric::kThrottleCpu, 0, t);
+    s.setEnum(metric::kThrottleGpu, 0, t);
+    s.setText(metric::kClock, "2026-12-10 19:46:12", t);
+    if (game) {
+        s.setText(metric::kSceneAppKey, "steam.app.546560", t);
+        s.setText(metric::kSceneAppName, "Half-Life: Alyx", t);
+        s.setF32(metric::kSessionReprojPct, 0.4, t);
+        s.setI32(metric::kSessionDropped, 3, t);
+        s.setEnum(metric::kSessionDropRecent, 0, t);
+        s.setI32(metric::kSessionSeconds, 2520, t);
+        s.setF32(metric::kRenderW, 2160, t);
+        s.setF32(metric::kRenderH, 2160, t);
+        s.setF32(metric::kRenderVrPct, -1, t);
+        s.setF32(metric::kRenderGamePct, 156, t);
+    } else {
+        s.setNa(metric::kSceneAppKey, Reason::NotConnected, t);
+        s.setNa(metric::kSceneAppName, Reason::NotConnected, t);
+    }
+    s.setF32(metric::kRamUsedGib, 6.2, t);
+    s.setF32(metric::kRamTotalGib, 15.3, t);
+    if (gpuMem) s.setF32(metric::kGpuMemGib, 1.4, t);
+    else s.setNa(metric::kGpuMemGib, Reason::SensorMissing, t);
+    s.setEnum(metric::kNetConnected, 1, t);
+    s.setEnum(metric::kNetHomeWifi, 0, t);
+    s.setF32(metric::kNetSignalDbm, -48, t);
+    s.setF32(metric::kNetTxMbps, 2.1, t);
+    s.setF32(metric::kNetRxMbps, 187, t);
+    s.setF32(metric::kNetTxLinkMbps, 1152.8, t);
+    s.setF32(metric::kNetRxLinkMbps, 960.7, t);
+    s.setEnum(metric::kNetDongleBase + metric::kNetAdapterBand, static_cast<uint32_t>(WifiBand::Ghz6), t);
+    s.setF32(metric::kPowerVphW, 11.6, t);
+    s.setF32(metric::kBatteryPct, 68, t);
+    s.setEnum(metric::kBatteryStatus, static_cast<uint32_t>(BatteryStatus::Discharging), t);
+    s.setEnum(metric::kBatteryPlugged, 0, t);
+    s.setF32(metric::kBatteryPowerW, -11.6, t);
+    s.setI32(metric::kBatteryTimeToEmptyS, 84 * 60, t);
+    s.setF32(metric::kCtrlLeftPct, 80, t);
+    s.setF32(metric::kCtrlRightPct, 75, t);
+    return s;
+}
+
+// One column of four cards, 512 wide: 586 px while a game runs (the fork's panel without its Streaming card, which
+// takes no room without a stream), 508 without one (the Overview drops its four session boxes)
+void testReduxGeometry() {
+    const Layout redux = reduxLayout();
+    MetricStore idle = reduxStore(1.0, false, true);
+    MetricStore game = reduxStore(1.0, true, true);
+    const WidgetContext idleCtx = ctxFor(idle);
+    const WidgetContext gameCtx = ctxFor(game);
+    CHECK(widgetHeight(inst(W::Overview)) == 232 && widgetHeight(inst(W::Overview), &idleCtx) == 232 &&
+          widgetHeight(inst(W::Overview), &gameCtx) == 310);
+    CHECK(widgetHeight(inst(W::Memory)) == 68 && widgetHeight(inst(W::LinkAudio)) == 78 &&
+          widgetHeight(inst(W::PowerBattery)) == 78);
+    for (const W type : {W::Overview, W::Memory, W::LinkAudio, W::PowerBattery}) CHECK(widgetBleed(type) == 0);
+    const GridGeometry g = layoutGrid(redux, &gameCtx);
+    CHECK(g.width == 512 && g.height == 586 && g.columns == 1 && g.slots.size() == 4);
+    CHECK(layoutGrid(redux, &idleCtx).height == 508 && layoutGrid(redux).height == 508);
+
+    // the renderer follows the game starting and ending
+    GridRenderer r(fonts());
+    r.setLayout(redux);
+    WidgetContext ctx = idleCtx;
+    r.render(ctx);
+    CHECK(r.geometry().textureHeight == 508);
+    ctx = gameCtx;
+    r.render(ctx);
+    CHECK(r.geometry().textureHeight == 586);
+}
+
+// Every Redux card draws with no values, with values (English and Japanese), without the GPU's share of memory, with
+// the link down and with the charger plugged in
+void testReduxCardsRender() {
+    MetricStore empty;
+    const MetricStore full = reduxStore(kNow, true, true);
+    const MetricStore noGpu = reduxStore(kNow, true, false);
+    for (const W type : {W::Overview, W::Memory, W::LinkAudio, W::PowerBattery}) {
+        const Pixels none = renderPx(oneWidget(inst(type)), empty);
+        const Pixels some = renderPx(oneWidget(inst(type)), full);
+        CHECK(!none.empty() && !some.empty() && none != some);
+    }
+    // Memory: with the GPU's share, a split bar; without it, one plain bar (not a made-up 0 GB GPU part)
+    CHECK(renderPx(oneWidget(inst(W::Memory)), full, "redux_memory.png") !=
+          renderPx(oneWidget(inst(W::Memory)), noGpu, "redux_memory_no_gpu.png"));
+    // the whole layout, in both languages
+    for (const WidgetLanguage language : {WidgetLanguage::En, WidgetLanguage::Ja}) {
+        GridRenderer r(fonts());
+        r.setLayout(reduxLayout());
+        WidgetContext ctx = ctxFor(full);
+        ctx.language = language;
+        CHECK(r.render(ctx));
+        r.writePng(pngDir() + (language == WidgetLanguage::En ? "/redux_en.png" : "/redux_ja.png"));
+    }
+    CHECK(renderPx(reduxLayout(), full) != renderPx(reduxLayout(), noGpu));
+    // the link down: the Wi-Fi card says so
+    MetricStore down = full;
+    down.setEnum(metric::kNetConnected, 0, kNow);
+    CHECK(renderPx(oneWidget(inst(W::LinkAudio)), down, "redux_wifi_down.png") !=
+          renderPx(oneWidget(inst(W::LinkAudio)), full));
+    // plugged in, charging from a PD charger
+    MetricStore charging = full;
+    charging.setEnum(metric::kBatteryPlugged, 1, kNow);
+    charging.setEnum(metric::kBatteryStatus, static_cast<uint32_t>(BatteryStatus::Charging), kNow);
+    charging.setText(metric::kBatteryUsbType, "PD", kNow);
+    charging.setF32(metric::kBatteryPdOfferedW, 45, kNow);
+    charging.setF32(metric::kBatteryInputW, 19.8, kNow);
+    charging.setF32(metric::kBatteryPowerW, 8.6, kNow);
+    charging.setI32(metric::kBatteryTimeToFullS, 62 * 60, kNow);
+    CHECK(renderPx(oneWidget(inst(W::PowerBattery)), charging, "redux_power_charging.png") !=
+          renderPx(oneWidget(inst(W::PowerBattery)), full));
+    // PC streaming: the scene app is vrlink, the title says so rather than the client's name
+    MetricStore stream = full;
+    stream.setText(metric::kSceneAppKey, "vrlink.client", kNow);
+    stream.setText(metric::kSceneAppName, "vrlink", kNow);
+    CHECK(!renderPx(oneWidget(inst(W::Overview)), stream, "redux_overview_stream.png").empty());
+    // a long title wraps onto up to three lines and keeps the play time
+    MetricStore longTitle = full;
+    longTitle.setText(metric::kSceneAppName, "The Elder Scrolls V: Skyrim VR Special Edition", kNow);
+    CHECK(!renderPx(oneWidget(inst(W::Overview)), longTitle, "redux_overview_long_title.png").empty());
+}
+
+// The charger tile turns yellow when the battery keeps giving power on the charger for 9 s of the panel's readings
+void testReduxWeakCharger() {
+    const auto tileEdge = [](const Pixels& px) { return rgbOf(px, 512, 8 + 8 + 118 + 8 + 1, 8 + 8 + 30); };
+    MetricStore s = reduxStore(0.0, false, true);
+    s.setEnum(metric::kBatteryPlugged, 1, 0.0);
+    s.setText(metric::kBatteryUsbType, "C", 0.0);
+    s.setF32(metric::kBatteryInputW, 9.6, 0.0);
+    GridRenderer r(fonts());
+    r.setLayout(oneWidget(inst(W::PowerBattery)));
+    WidgetContext ctx = ctxFor(s);
+    ctx.now = 0.0;
+    r.render(ctx);
+    const unsigned calm = tileEdge(r.toRgba());
+    for (double t = 1.0; t <= 12.0; t += 1.0) {
+        s.setF32(metric::kBatteryPowerW, -2.2, t);
+        ctx.now = t;
+        r.render(ctx);
+    }
+    const unsigned warned = tileEdge(r.toRgba());
+    r.writePng(pngDir() + "/redux_power_weak.png");
+    CHECK(warned != calm);
+    // and not at 95 % or more (the charger tops up in and out there)
+    s.setF32(metric::kBatteryPct, 97, 13.0);
+    ctx.now = 13.0;
+    r.render(ctx);
+    CHECK(tileEdge(r.toRgba()) == calm);
+}
+
+// The Redux cards redraw when what they read moves, and not for the rest
+void testReduxSignatures() {
+    MetricStore store = reduxStore(1.0, true, true);
+    GridRenderer r(fonts());
+    r.setLayout(reduxLayout());
+    WidgetContext ctx = ctxFor(store);
+    CHECK(r.render(ctx));
+    CHECK(!r.render(ctx));
+    store.setText(metric::kClock, "2026-12-10 19:47:00", 2.0);  // Overview
+    CHECK(r.render(ctx) && r.lastRedrawn() == 1);
+    store.setF32(metric::kGpuMemGib, 1.6, 3.0);  // Memory
+    CHECK(r.render(ctx) && r.lastRedrawn() == 1);
+    store.setF32(metric::kNetSignalDbm, -60, 4.0);  // Wi-Fi
+    CHECK(r.render(ctx) && r.lastRedrawn() == 1);
+    store.setF32(metric::kCtrlLeftPct, 79, 5.0);  // Power & batteries
+    CHECK(r.render(ctx) && r.lastRedrawn() == 1);
+    // not read by any of them: uptime, the processes' count, a board temperature
+    store.setI32(metric::kUptimeS, 1234, 6.0);
+    store.setI32(metric::kProcScanned, 300, 6.0);
+    store.setF32(metric::kTempExhaustC, 40, 6.0);
+    CHECK(!r.render(ctx));
 }
 
 // The cards layout (v0.4.0's default) and every card in it: the heights v0.4.0 drew, with and without a context
@@ -1232,6 +1420,10 @@ int main() {
     testClassicGeometry();
     testClassicThermalFrame();
     testClassicClockRedraws();
+    testReduxGeometry();
+    testReduxCardsRender();
+    testReduxWeakCharger();
+    testReduxSignatures();
     if (failures == 0) std::printf("render-grid-test: all passed\n");
     return failures == 0 ? 0 : 1;
 }

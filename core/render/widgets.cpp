@@ -1,6 +1,7 @@
 // The widgets. Drawing helpers (levels, graphs, badges, icons) are the fixed panel's ones (panel.cpp), moved here.
 #include "widgets.h"
 
+#include "session_tracker.h"  // kPcStreamAppKey (the Redux Overview)
 #include "theme.h"
 
 #include <algorithm>
@@ -475,6 +476,10 @@ const char* titleOf(const WidgetInstance& w, const WidgetText& t) {
         case WidgetType::Network: return t.network;
         case WidgetType::General: return t.general;
         case WidgetType::Classic: return t.classic;
+        case WidgetType::Overview: return t.overview;
+        case WidgetType::Memory: return t.memory;
+        case WidgetType::LinkAudio: return t.wifi;
+        case WidgetType::PowerBattery: return t.powerBattery;
         case WidgetType::None: break;
     }
     return "";
@@ -1415,6 +1420,10 @@ void staticClassic(const Pen& pen, double x, double y, int h, const WidgetText& 
     staticCard(pen, x, y + kClassicTextY, h - static_cast<int>(kClassicTextY));
 }
 
+// ---- Redux: Overview, Memory, Wi-Fi, Power & batteries (from the frame-perf-redux fork) ----
+
+#include "redux_cards.inc"
+
 }  // namespace
 
 uint64_t widgetSignature(const WidgetInstance& w, const WidgetContext& ctx) {
@@ -1481,6 +1490,11 @@ int widgetHeight(const WidgetInstance& w, const WidgetContext* ctx) {
         }
         // Classic: 0.3.x's 460 px panel, 434 with the clock off
         case WidgetType::Classic: return ctx && ctx->clockFormat == 0 ? kClassicNoClockH : kClassicH;
+        // Redux: the Overview drops its four session boxes while no game runs
+        case WidgetType::Overview: return kOverviewH - (ctx != nullptr && appRunning(*ctx) ? 0 : kOverviewIdleShrink);
+        case WidgetType::Memory: return kMemoryH;
+        case WidgetType::LinkAudio: return kLinkAudioH;
+        case WidgetType::PowerBattery: return kPowerBatteryH;
         case WidgetType::None: break;
     }
     return 0;
@@ -1499,6 +1513,10 @@ void drawWidgetStatic(const Pen& pen, double x, double y, const WidgetInstance& 
     const int h = heightOverride > 0 ? heightOverride : widgetHeight(w);
     if (w.type == WidgetType::Classic) {
         staticClassic(pen, x, y, h, widgetText(language));
+        return;
+    }
+    if (isPresetOnly(w.type)) {  // the Redux cards
+        staticRedux(pen, x, y, h, w, widgetText(language));
         return;
     }
     staticCard(pen, x, y, h);
@@ -1529,6 +1547,11 @@ void pushWidgetHistory(const WidgetInstance& w, const WidgetContext& ctx, Widget
             history.d.push(ctx.now, f(ctx, kTempCpuC), keep);
             history.e.push(ctx.now, f(ctx, kTempGpuC), keep);
             break;
+        case WidgetType::Overview:  // the CPU and GPU strips: the worst frame time per read
+            history.c.push(ctx.now, f(ctx, kFrameCpuMaxMs), keep);
+            history.d.push(ctx.now, f(ctx, kFrameGpuMaxMs), keep);
+            break;
+        case WidgetType::PowerBattery: history.a.push(ctx.now, f(ctx, kBatteryPowerW), 20.0); break;  // weak charger
         default: break;
     }
 }
@@ -1547,6 +1570,10 @@ void drawWidgetDynamic(const Pen& pen, double x, double y, const WidgetInstance&
         case WidgetType::Network: drawNetwork(pen, x, y, w, ctx); break;
         case WidgetType::General: drawGeneral(pen, x, y, w, ctx); break;
         case WidgetType::Classic: drawClassic(pen, x, y, w, ctx, history); break;
+        case WidgetType::Overview: drawOverview(pen, x, y, ctx, history); break;
+        case WidgetType::Memory: drawMemory(pen, x, y, ctx); break;
+        case WidgetType::LinkAudio: drawLinkAudio(pen, x, y, ctx); break;
+        case WidgetType::PowerBattery: drawPowerBattery(pen, x, y, ctx, history); break;
         case WidgetType::None: break;
     }
 }

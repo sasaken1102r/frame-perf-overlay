@@ -600,6 +600,63 @@ void testClassicSources() {
     CHECK(a.reads == before);
 }
 
+// The Redux layout reads exactly its cards' 15 sources (GPU memory and SteamVR's session totals among them), one
+// reference each, and nothing while nobody looks; switching back to Classic drops what Classic doesn't read
+void testReduxSources() {
+    const std::vector<S> expected = {S::FrameTiming, S::CpuLoad,  S::CpuClock, S::Temps,       S::Throttle,
+                                     S::Fan,         S::Clock,    S::SceneApp, S::SessionStats, S::Ram,
+                                     S::GpuMem,      S::Network,  S::Power,    S::Battery,      S::Controllers};
+    const auto isExpected = [&](size_t k) {
+        for (const S s : expected) {
+            if (static_cast<size_t>(s) == k) return true;
+        }
+        return false;
+    };
+    AllSources a;
+    const Layout layout = findPreset("redux")->build();
+    a.sched.setEnabledWidgets(enabledWidgets(layout), enabledCompact(layout));
+    for (double t = 0.0; t < 20.0; t += 0.25) a.sched.runDue(t);
+    for (size_t k = 1; k < kSourceCount; ++k) {
+        CHECK(a.sched.refCount(static_cast<S>(k)) == 0);
+        CHECK(a.reads[k] == 0);
+    }
+    DemandInputs look;
+    look.hudShown = true;
+    look.hmdInUse = true;
+    a.sched.setDemand(look);
+    for (double t = 20.0; t < 40.0; t += 0.25) a.sched.runDue(t);
+    for (size_t k = 1; k < kSourceCount; ++k) {
+        const uint32_t refs = a.sched.refCount(static_cast<S>(k));
+        if (isExpected(k)) {
+            if (refs != 1 || a.reads[k] == 0) std::printf("Redux: %s refs %u\n", sourceName(static_cast<S>(k)), refs);
+            CHECK(refs == 1);
+            CHECK(a.reads[k] > 0);
+        } else {
+            if (refs != 0 || a.reads[k] != 0) std::printf("Redux reads %s\n", sourceName(static_cast<S>(k)));
+            CHECK(refs == 0);
+            CHECK(a.reads[k] == 0);
+        }
+    }
+    // the GPU memory walk is slow on purpose: about every 5 s, not every update
+    CHECK(a.reads[static_cast<size_t>(S::GpuMem)] <= 5);
+    // the headset taken off, then the panel hidden: nothing more is read
+    const std::vector<int> before = a.reads;
+    DemandInputs offHead;
+    offHead.hudShown = true;
+    a.sched.setDemand(offHead);
+    for (double t = 40.0; t < 60.0; t += 0.25) a.sched.runDue(t);
+    DemandInputs hidden;
+    hidden.hmdInUse = true;
+    a.sched.setDemand(hidden);
+    for (double t = 60.0; t < 80.0; t += 0.25) a.sched.runDue(t);
+    CHECK(a.reads == before);
+    // back to Classic while looking: SteamVR's totals, GPU memory and the scene app go quiet
+    a.sched.setDemand(look);
+    const Layout classic = defaultLayout();
+    a.sched.setEnabledWidgets(enabledWidgets(classic), enabledCompact(classic));
+    for (const S s : {S::SessionStats, S::GpuMem, S::SceneApp}) CHECK(a.sched.refCount(s) == 0);
+}
+
 // Classic next to a compact General: the full-card-only sources stay idle; a full General reads them
 void testClassicWithGeneral() {
     Scheduler sched;
@@ -840,6 +897,7 @@ int main() {
     testReaderCounts();
     testClassicSources();
     testClassicWithGeneral();
+    testReduxSources();
     testResumeRefillKeepsGrid();
     testRecomputeCount();
     testPinnedSource();

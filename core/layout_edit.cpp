@@ -10,7 +10,7 @@ bool isRepeatable(WidgetType /*type*/) {
 }
 
 bool isOfferedInPalette(WidgetType type) {
-    return widgetKey(type) != nullptr;  // not None, not a reserved number
+    return widgetKey(type) != nullptr && !isPresetOnly(type);  // not None, not reserved, not a Redux card
 }
 
 int countType(const Layout& layout, WidgetType type) {

@@ -24,7 +24,10 @@ struct WidgetRef {
 /** @return true for the types a layout may hold more than once (none for now) */
 bool isRepeatable(WidgetType type);
 
-/** @return true if the type can be added from the palette (every type but None and the reserved numbers) */
+/**
+ * @return true if the type can be added from the palette: every type but None, the reserved numbers and the Redux
+ *         cards (isPresetOnly: the Redux built-in layout brings them)
+ */
 bool isOfferedInPalette(WidgetType type);
 
 /** @return how many instances of the type the layout holds */

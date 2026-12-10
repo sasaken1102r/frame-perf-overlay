@@ -48,10 +48,11 @@ struct WidgetContext {
 
 /** Graph history one widget instance keeps between redraws. */
 struct WidgetHistory {
-    History a;  ///< main series (fps, vph W, CPU °C, GPU load %); Classic: fps
+    History a;  ///< main series (fps, vph W, CPU °C, GPU load %); Classic: fps; Power & batteries: battery W (20 s)
     History b;  ///< second series (GPU °C); Classic: GPU load %
-    History c;  ///< Frame: worst CPU frame time per read (ms), for its graphs with Compact off; Classic: vph W
-    History d;  ///< Frame: worst GPU frame time per read (ms); Classic: CPU °C
+    History c;  ///< Frame, Overview: worst CPU frame time per read (ms), for Frame's graphs with Compact off;
+                ///< Classic: vph W
+    History d;  ///< Frame, Overview: worst GPU frame time per read (ms); Classic: CPU °C
     History e;  ///< Classic: GPU °C
 };
 

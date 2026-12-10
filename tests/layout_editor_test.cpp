@@ -1021,15 +1021,16 @@ void testProfilesPanel() {
     CHECK(panel.pointerDown(dx, dy, 320.5) == SettingsAction::None);
     panel.pointerUp(dx, dy);
 
-    // A built-in layout with unsaved changes is two taps too: one button per preset (Classic | Cards), in a row
-    // under New / Save, none past the ones this build has
-    double zx, zy, cx2, cy2;
+    // A built-in layout with unsaved changes is two taps too: one button per preset (Classic | Cards | Redux), in a
+    // row under New / Save, none past the ones this build has
+    double zx, zy, cx2, cy2, px3, py3;
     CHECK(centre(SettingsAction::ProfilePreset0, zx, zy));
     CHECK(centre(SettingsAction::ProfilePreset1, cx2, cy2));
-    CHECK(zy == cy2 && zx < cx2);
+    CHECK(centre(SettingsAction::ProfilePreset2, px3, py3));
+    CHECK(zy == cy2 && zx < cx2 && py3 == zy && cx2 < px3);
     double nx, ny;
     CHECK(centre(SettingsAction::ProfileNew, nx, ny) && ny < zy);
-    CHECK(!panel.buttonCenter(SettingsAction::ProfilePreset2, x, y) && !panel.buttonCenter(SettingsAction::ProfilePreset3, x, y));
+    CHECK(!panel.buttonCenter(SettingsAction::ProfilePreset3, x, y));
     CHECK(panel.pointerDown(zx, zy, 400) == SettingsAction::None);
     panel.pointerUp(zx, zy);
     CHECK(panel.pointerDown(zx, zy, 401) == SettingsAction::ProfilePreset0);

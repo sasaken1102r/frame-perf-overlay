@@ -136,6 +136,29 @@ struct WidgetText {
     const char* cNoControllers;   ///< battery line: neither controller is there
     const char* cMemory;          ///< battery line: before the memory, right-aligned
     const char* cClock;           ///< the clock line's label
+    // Redux: the cards from flamingonads' frame-perf-redux fork (their look; units, "fps", "SteamVR" stay as they are)
+    const char* overview;          ///< titles (the editor; Memory's is also on its card)
+    const char* memory;
+    const char* wifi;              ///< widget 22: the fork's Wi-Fi/Audio card, its Wi-Fi half
+    const char* powerBattery;
+    const char* rFrame;            ///< the headset's name: the pill after the fps and the strips' box
+    const char* rReprojected;      ///< the small boxes' labels: reprojected since the game started
+    const char* rDropped;          ///< frames dropped since the game started
+    const char* rResolution;       ///< render resolution · SteamVR's setting
+    const char* rMultiplier;       ///< the game's own resolution setting
+    const char* rAuto;             ///< SteamVR's resolution on Auto
+    const char* rRateFormat;       ///< the fps line's pill while SteamVR throttles the app ("1/%d rate")
+    const char* rThermalLimit;     ///< the strips' box pill
+    const char* rCappedFormat;     ///< the strips' box pill: the fastest cluster's max, GHz ("Capped %.1f GHz")
+    const char* rHoursFormat;      ///< play time ("%ldh %02ldm")
+    const char* rMinutesFormat;    ///< play time and battery time ("%ldm")
+    const char* rApps;             ///< the memory bar's share that isn't the GPU's
+    const char* rLinkRate;         ///< Wi-Fi card: the third tile's label (PHY rate up / down)
+    const char* rUsbNotConnected;  ///< charger tile, under "USB-C"
+    const char* rIn;               ///< charger tile, after the watts without a PD contract (" in")
+    const char* rOfferedFormat;    ///< charger tile, after the watts: what the charger offers (" out of %sW offered")
+    const char* rToFullFormat;     ///< battery tile ("%s to full")
+    const char* rLeftFormat;       ///< battery tile ("%s left")
 };
 
 /**
