@@ -100,8 +100,9 @@ struct Options {
     bool fakeWarnings = false;
     double fakeFps = 0.0;
     std::string fakeWifi;  ///< non-empty: fake the wireless link (dBm, "home:dBm" or "none")
+    std::string fakePower;  ///< non-empty: fake in-game power ("battery", "charging" or "weak")
     std::string layoutPath;  ///< --dump-png: draw this layout (a JSON file: a layout object or a whole config)
-    std::string preset;      ///< --dump-png: draw this built-in layout ("classic", "cards")
+    std::string preset;      ///< --dump-png: draw this built-in layout ("classic", "cards", "redux")
     int benchCount = 20;     ///< --dump-png: renders to time at the end
     bool verbose = false;
 };
@@ -203,14 +204,16 @@ void printUsage() {
         "  --print [--count N]  without OpenVR, print the readings every second, N times (default 5), and exit\n"
         "  --dump-png PATH      without OpenVR, render the panel to a PNG and exit\n"
         "      --layout FILE    draw this layout instead of the config's (a layout object, or a whole config)\n"
-        "      --preset NAME    draw a built-in layout instead of the config's (classic, cards)\n"
+        "      --preset NAME    draw a built-in layout instead of the config's (classic, cards, redux)\n"
         "      --bench N        then time N more renders and print the average and max (default 20)\n"
         "      --seconds S      collect readings for S seconds first (default 4) so the graphs have data\n"
-        "      --fake-frames    fill in fake frame timings and controllers (to check the look)\n"
+        "      --fake-frames    fill in fake frame timings, controllers and a game session (to check the look)\n"
         "      --fake-warnings  fake bad values (thermal limit, weak signal, low battery) to check warning colours\n"
         "      --fake-fps N     fake the app's fps around N, to see what a drop looks like\n"
         "      --fake-wifi D    fake the dongle link (D = signal in dBm, none = not connected, home:D = home Wi-Fi)\n"
         "      --fake-throttle  fake SteamVR throttling the app to half rate (36 fps at 72 Hz, 50%% reprojection)\n"
+        "      --fake-power P   fake in-game power: battery, charging (a 45 W USB-C PD charger) or weak (a charger\n"
+        "                       giving less than the draw)\n"
         "      --fake-end-card  draw an end-of-session card over the panel, and a full General card's power-off and\n"
         "                       crash rows\n"
         "  --dump-settings-png PATH  without OpenVR, render the dashboard tab to a PNG and exit\n"
@@ -310,6 +313,12 @@ bool parseOptions(int argc, char** argv, Options& options) {
             options.fakeEndCard = true;
         } else if (arg == "--fake-wifi" && hasNext) {
             options.fakeWifi = argv[++i];
+        } else if (arg == "--fake-power" && hasNext) {
+            options.fakePower = argv[++i];
+            if (options.fakePower != "battery" && options.fakePower != "charging" && options.fakePower != "weak") {
+                std::fprintf(stderr, "--fake-power wants battery, charging or weak\n");
+                return false;
+            }
         } else if (arg == "--preset" && hasNext) {
             options.preset = argv[++i];
             if (frame_perf_overlay::findPreset(options.preset) == nullptr) {
@@ -484,6 +493,61 @@ void storeFakeWarnings(frame_perf_overlay::MetricStore& st, double now) {
     st.setF32(kNetTxMbps, 1.2, now);
     st.setF32(kNetTxLinkMbps, 288.2, now);
     st.setF32(kNetRxLinkMbps, 216.1, now);
+}
+
+/** A fake game session for the Redux Overview (SteamVR's running totals, render resolution, the game's name). */
+void storeFakeSession(frame_perf_overlay::MetricStore& st, bool throttled, double now) {
+    using namespace frame_perf_overlay::metric;
+    st.setF32(kSessionReprojPct, throttled ? 27.0 : 0.4, now);
+    st.setI32(kSessionDropped, throttled ? 85 : 3, now);
+    st.setEnum(kSessionDropRecent, throttled ? 1 : 0, now);
+    st.setI32(kSessionSeconds, 2520, now);
+    st.setF32(kRenderW, 2160, now);
+    st.setF32(kRenderH, 2160, now);
+    st.setF32(kRenderVrPct, -1, now);  // Auto, as on the Frame
+    st.setF32(kRenderGamePct, throttled ? 100 : 156, now);
+    st.setText(kSceneAppKey, "steam.app.546560", now);
+    st.setText(kSceneAppName, "Half-Life: Alyx", now);
+}
+
+/**
+ * In-game power (values measured on the Frame, from the frame-perf-redux fork): on battery, charging from a 45 W
+ * USB-C PD charger, or on a weak charger (a 5 V phone charger) that gives less than the headset draws.
+ */
+void storeFakePower(frame_perf_overlay::MetricStore& st, const std::string& mode, double now) {
+    using namespace frame_perf_overlay::metric;
+    using frame_perf_overlay::BatteryStatus;
+    if (mode == "weak") {
+        st.setF32(kPowerVphW, 11.8, now);
+        st.setF32(kBatteryPct, 71.0, now);
+        st.setEnum(kBatteryStatus, static_cast<uint32_t>(BatteryStatus::Discharging), now);
+        st.setEnum(kBatteryPlugged, 1, now);
+        st.setEnum(kBatteryChargerOnline, 1, now);
+        st.setText(kBatteryChargerMode, "Slow", now);
+        st.setText(kBatteryUsbType, "C", now);
+        st.setNa(kBatteryPdOfferedW, frame_perf_overlay::Reason::NotConnected, now);
+        st.setF32(kBatteryInputW, 9.6, now);
+        st.setF32(kBatteryPowerW, -2.2, now);
+        return;
+    }
+    const bool charging = mode == "charging";
+    st.setF32(kPowerVphW, charging ? 10.4 : 11.6, now);
+    st.setF32(kBatteryPct, charging ? 54.0 : 68.0, now);
+    st.setEnum(kBatteryStatus, static_cast<uint32_t>(charging ? BatteryStatus::Charging : BatteryStatus::Discharging),
+               now);
+    st.setEnum(kBatteryPlugged, charging ? 1 : 0, now);
+    st.setEnum(kBatteryChargerOnline, charging ? 1 : 0, now);
+    st.setText(kBatteryChargerMode, charging ? "Fast" : "Unplugged", now);
+    if (charging) {
+        st.setText(kBatteryUsbType, "PD", now);
+        st.setF32(kBatteryPdOfferedW, 45.0, now);
+        st.setF32(kBatteryInputW, 19.8, now);
+        st.setF32(kBatteryPowerW, 8.6, now);
+        st.setI32(kBatteryTimeToFullS, 62 * 60, now);
+    } else {
+        st.setF32(kBatteryPowerW, -11.6, now);
+        st.setI32(kBatteryTimeToEmptyS, 84 * 60, now);
+    }
 }
 
 /** Fakes SteamVR throttling the app to half rate (values seen in Half-Life: Alyx). */
@@ -702,7 +766,9 @@ int runDumpPng(const Options& options) {
             if (options.fakeThrottle) applyFakeThrottle(frame, t - start);
             storeFakeFrame(store, frame, t);
             storeFakeControllers(store, options.fakeWarnings, t);
+            storeFakeSession(store, options.fakeThrottle, t);
         }
+        if (!options.fakePower.empty()) storeFakePower(store, options.fakePower, t);
         if (options.fakeWarnings) storeFakeWarnings(store, t);
         if (!options.fakeWifi.empty()) storeFakeWifi(store, options.fakeWifi, t);
         if (options.fakeEndCard) {  // a full General card's Logs rows, stored in English as the logger does

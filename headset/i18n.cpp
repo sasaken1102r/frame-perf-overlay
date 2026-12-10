@@ -100,6 +100,7 @@ const UiText kJapanese = {
     "通信",
     "左のウィジェットをタップすると変えられます",
     "設定はありません",
+    "プロファイルの「Redux」で入るカードです",
     "外す",
     "保存しました",
     "ほかで変わりました。もう一度やってね",
@@ -121,6 +122,7 @@ const UiText kJapanese = {
     "プリセット",
     "クラシック",
     "カード",
+    "Redux",
     "もう一度押すと、レイアウトの変更は消えます",
     "もう一度押すと削除",
     "今のレイアウトはどのプロファイルにも保存されていません",
@@ -207,14 +209,15 @@ const UiText kEnglish = {
     "Layout", "Placement",
     "Layout", "Drag a widget to move it, tap it to change its settings", "New column", "Drop here to remove",
     "Widgets", "Network",
-    "Tap a widget on the left to change it", "No settings", "Remove",
+    "Tap a widget on the left to change it", "No settings", "Comes with the Redux built-in layout (Profiles)",
+    "Remove",
     "Saved", "Changed meanwhile, try again", "Couldn't save the layout",
     "Compact",
     // The Profiles page
     "Profiles", "Profiles", "%zu / %zu", "No profiles yet. New profile saves the layout you have now",
     "Active", "unsaved changes",
     "Use", "Save", "Rename", "Delete", "New profile",
-    "Built-in layouts", "Built-in", "Classic", "Cards",
+    "Built-in layouts", "Built-in", "Classic", "Cards", "Redux",
     "Tap again: the layout's changes are lost", "Tap again to delete",
     "The layout you have now isn't saved in a profile",
     "A profile is the layout only: columns, widgets and their settings. Placement and app settings aren't part of it",
@@ -311,6 +314,7 @@ std::string updateErrorText(Language language, const std::string& error) {
 std::string presetName(const UiText& text, const std::string& key) {
     if (key == "classic") return text.presetClassic;
     if (key == "cards") return text.presetCards;
+    if (key == "redux") return text.presetRedux;
     return key;
 }
 

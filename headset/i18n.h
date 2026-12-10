@@ -128,6 +128,7 @@ struct UiText {
     const char* paletteNetwork;      ///< palette chip for Network (the card's title names the link)
     const char* selectedNone;        ///< no widget selected
     const char* noSettings;          ///< the selected widget has no settings
+    const char* presetOnlyNote;      ///< the selected widget is a Redux card: not in the palette, the preset brings it
     const char* removeWidget;        ///< remove the selected widget
     const char* layoutSaved;         ///< status after an applied edit
     const char* layoutStale;         ///< status after a rejected (stale) edit
@@ -149,6 +150,7 @@ struct UiText {
     const char* profileBuiltIn;      ///< state line: the live layout is a built-in one ("Built-in: Classic")
     const char* presetClassic;       ///< built-in layout "classic" (presetName)
     const char* presetCards;         ///< built-in layout "cards"
+    const char* presetRedux;         ///< built-in layout "redux" (from the frame-perf-redux fork)
     const char* profileTapAgain;     ///< Use / a built-in layout armed: the live layout's changes would be lost
     const char* profileDeleteAgain;  ///< Delete armed
     const char* profileNotSaved;     ///< no active profile and the live layout isn't saved in any

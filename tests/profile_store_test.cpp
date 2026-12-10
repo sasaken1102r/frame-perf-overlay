@@ -410,6 +410,46 @@ void testUnsavedBuiltIn() {
     rmTree(dir);
 }
 
+// Redux: picked with no profile active it is the built-in "redux"; saved as a profile it reads back the same and
+// that profile is no longer unsaved; one card removed and it is neither
+void testReduxPreset() {
+    const std::string dir = makeTempDir();
+    std::vector<std::string> warnings;
+    std::string id, error;
+    ProfileStore store(dir);
+    store.load(warnings);
+    const frame_perf_overlay::LayoutPreset* redux = frame_perf_overlay::findPreset("redux");
+    CHECK(redux != nullptr);
+    if (redux == nullptr) return;
+    Config config;
+    config.layout = fullLayout();
+    LayoutAuthority auth(config, [](const Config&, std::string&) { return true; }, [](const Layout&) {});
+    CHECK(auth.trySetLayout(auth.version(), redux->build()).applied());
+    CHECK(!store.unsaved(auth.layout(), ""));
+    CHECK(store.builtIn(auth.layout(), "") == "redux");
+
+    // saved as a profile: the file holds the fork's keys and loads back to the same widgets
+    CHECK(store.create(auth.layout(), id, error));
+    const std::string file = slurp(store.pathOf(id));
+    CHECK(file.find("\"overview\"") != std::string::npos && file.find("\"power_battery\"") != std::string::npos);
+    ProfileStore again(dir);
+    warnings.clear();
+    again.load(warnings);
+    CHECK(warnings.empty());
+    CHECK(again.find(id) != nullptr && again.find(id)->layout.sameWidgets(redux->build()));
+    CHECK(!again.unsaved(auth.layout(), id));
+    CHECK(again.builtIn(auth.layout(), id).empty());  // the profile names it now
+    CHECK(slurp(again.pathOf(id)) == file);            // loading wrote nothing
+
+    // Memory removed: unsaved against the profile, and no longer the built-in layout either
+    Layout edited = redux->build();
+    edited.columns[0].widgets.erase(edited.columns[0].widgets.begin() + 1);
+    CHECK(again.unsaved(edited, id));
+    CHECK(again.unsaved(edited, ""));
+    CHECK(again.builtIn(edited, "").empty());
+    rmTree(dir);
+}
+
 // A profile saved with every widget removed comes back empty (through the editor's path: LayoutAuthority)
 void testEmptyProfile() {
     const std::string dir = makeTempDir();
@@ -490,6 +530,7 @@ int main() {
     testUnsaved();
     testEmptyProfile();
     testUnsavedBuiltIn();
+    testReduxPreset();
     testPresetsLeaveProfiles();
     if (failures == 0) std::printf("profile-store-test: all passed\n");
     return failures == 0 ? 0 : 1;

@@ -645,6 +645,9 @@ void LayoutEditor::drawPalette(const Pen& pen, const UiText& text) const {
         any = true;
     }
     if (!any) {
-        pen.text(sx, centerBaseline(row, kRowH, 18), text.noSettings, 18, kTextMuted);
+        // A Redux card isn't in the palette: say where it comes from (once removed, only that layout brings it back)
+        const char* note = frame_perf_overlay::isPresetOnly(w->type) ? text.presetOnlyNote : text.noSettings;
+        pen.text(sx, centerBaseline(row, kRowH, 18), note, fitSize(pen, note, 18, 12, card.w - 2 * kCardPad, false),
+                 kTextMuted);
     }
 }
