@@ -51,11 +51,10 @@ bool compactWhenMissing(WidgetType type);
 bool isProcessList(WidgetType type);
 
 /**
- * @return true for the Redux cards (Overview, Memory, Wi-Fi, Power & batteries): only the Redux built-in layout
- *         brings them. A layout holding them loads, saves and edits like any other (move, remove), but the editor's
- *         palette doesn't offer them
+ * @return true for the Redux cards (Overview, Memory, Wi-Fi, Power & batteries): drawn in the frame-perf-redux
+ *         fork's look. The Redux built-in layout brings them, and the editor offers them like any other widget
  */
-bool isPresetOnly(WidgetType type);
+bool isReduxCard(WidgetType type);
 
 /** One column, top to bottom. */
 struct LayoutColumn {

@@ -64,7 +64,7 @@ void testPaletteRules() {
     }
     // Every real widget is offered; None and the reserved numbers are held back.
     for (const W t : {W::Frame, W::Cpu, W::GpuRam, W::Power, W::Battery, W::Temp, W::CpuItems, W::RamItems, W::Network,
-                      W::General}) {
+                      W::General, W::Classic, W::Overview, W::Memory, W::LinkAudio, W::PowerBattery}) {
         CHECK(isOfferedInPalette(t));
     }
     CHECK(!isOfferedInPalette(W::None));

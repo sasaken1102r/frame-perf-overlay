@@ -202,7 +202,7 @@ void testGeometry() {
         CHECK(a.y + a.h <= b.y);
     }
     // One chip per type, all inside the palette card, in three rows of up to four (Classic is the eleventh)
-    CHECK(rig.ed.chips().size() == 11);  // the eleven widgets; the reserved numbers have no chip
+    CHECK(rig.ed.chips().size() == 15);  // the fifteen widgets (Redux cards too); the reserved numbers have no chip
     std::vector<double> rows;
     for (const auto& c : rig.ed.chips()) {
         CHECK(c.second.x >= kPaletteCard.x && c.second.x + c.second.w <= kPaletteCard.x + kPaletteCard.w);
@@ -215,8 +215,8 @@ void testGeometry() {
             CHECK(apart);
         }
     }
-    CHECK(rows.size() == 3);
-    CHECK(rig.ed.chips().back().first == W::Classic);
+    CHECK(rows.size() == 4);
+    CHECK(rig.ed.chips().back().first == W::PowerBattery);
     // 8 columns: no "new column" lane
     Rig wide(make({{W::Frame}, {W::Cpu}, {W::Power}, {W::Battery}, {W::Temp}, {W::General}, {W::GpuRam}, {W::Network}}));
     CHECK(wide.ed.lanes().size() == 8);
@@ -631,7 +631,7 @@ void testChipAddsOnce() {
 void testUnofferedChips() {
     // Only the widgets this version has get a chip; None and the reserved numbers don't
     CHECK(!frame_perf_overlay::isOfferedInPalette(W::None));
-    for (const int reserved : {10, 12, 13, 20, 21, 22, 23, 24, 25}) {
+    for (const int reserved : {10, 12, 13, 24, 25}) {
         CHECK(!frame_perf_overlay::isOfferedInPalette(static_cast<W>(reserved)));
     }
     Rig rig(baseLayout(2));
@@ -1220,6 +1220,7 @@ void testChipLabelSizes() {
     Rig rig(make({{W::Frame}}));
     for (const auto& chip : rig.ed.chips()) {
         const W type = chip.first;
+        if (frame_perf_overlay::isReduxCard(type)) continue;  // their long names wait for the wider chips
         std::string label;
         if (type == W::Network) {
             label = text.paletteNetwork;

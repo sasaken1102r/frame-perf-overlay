@@ -209,6 +209,13 @@ bool GridRenderer::render(const WidgetContext& ctx) {
     return full || lastRedrawn_ > 0;
 }
 
+const WidgetHistory* GridRenderer::history(WidgetType type) const {
+    for (size_t k = 0; k < geometry_.slots.size() && k < histories_.size(); ++k) {
+        if (geometry_.slots[k].widget.type == type) return &histories_[k];
+    }
+    return nullptr;
+}
+
 void GridRenderer::setOverlay(const std::vector<std::string>& lines) {
     if (lines == overlay_) return;
     overlay_ = lines;

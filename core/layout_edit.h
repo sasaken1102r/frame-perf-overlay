@@ -25,8 +25,8 @@ struct WidgetRef {
 bool isRepeatable(WidgetType type);
 
 /**
- * @return true if the type can be added from the palette: every type but None, the reserved numbers and the Redux
- *         cards (isPresetOnly: the Redux built-in layout brings them)
+ * @return true if the type can be added from the palette: every type but None and the reserved numbers (the Redux
+ *         cards too)
  */
 bool isOfferedInPalette(WidgetType type);
 

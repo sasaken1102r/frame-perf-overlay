@@ -1515,7 +1515,7 @@ void drawWidgetStatic(const Pen& pen, double x, double y, const WidgetInstance& 
         staticClassic(pen, x, y, h, widgetText(language));
         return;
     }
-    if (isPresetOnly(w.type)) {  // the Redux cards
+    if (isReduxCard(w.type)) {  // the Redux cards
         staticRedux(pen, x, y, h, w, widgetText(language));
         return;
     }

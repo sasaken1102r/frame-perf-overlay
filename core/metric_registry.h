@@ -33,8 +33,8 @@ enum class WidgetType : uint8_t {
     Network = 9,
     General = 11,
     Classic = 14,  ///< the 0.3.x fixed panel as one widget: owns nothing, reads what that panel read (widgetReads)
-    // The Redux cards (from the frame-perf-redux fork, same numbers and keys so its layouts load). Only the Redux
-    // built-in layout brings them (isPresetOnly, core/layout.h): the editor's palette doesn't offer them
+    // The Redux cards (from the frame-perf-redux fork, same numbers and keys so its layouts load). The Redux built-in
+    // layout brings them, and the editor's palette offers them (isReduxCard, core/layout.h)
     Overview = 20,      ///< fps, the game's session, clock, CPU and GPU frame-time strips
     Memory = 21,        ///< RAM with the GPU's share
     LinkAudio = 22,     ///< the Wi-Fi link (the fork's audio half is left out)

@@ -65,7 +65,7 @@ bool isProcessList(WidgetType type) {
     return type == WidgetType::CpuItems || type == WidgetType::RamItems;
 }
 
-bool isPresetOnly(WidgetType type) {
+bool isReduxCard(WidgetType type) {
     return type == WidgetType::Overview || type == WidgetType::Memory || type == WidgetType::LinkAudio ||
            type == WidgetType::PowerBattery;
 }

@@ -101,6 +101,13 @@ public:
     /** @return the current geometry */
     const GridGeometry& geometry() const { return geometry_; }
 
+    /**
+     * The graphs a widget on the panel has gathered (the dashboard's preview draws that widget with them).
+     * @param type a widget type
+     * @return the first instance of that type's history, nullptr if the panel has none
+     */
+    const WidgetHistory* history(WidgetType type) const;
+
     /** @return how many times the static layer was built (tests) */
     uint64_t staticBuilds() const { return staticBuilds_; }
 

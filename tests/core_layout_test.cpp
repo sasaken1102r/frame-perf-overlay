@@ -95,15 +95,16 @@ void testReduxLayout() {
     CHECK(static_cast<int>(W::Overview) == 20 && static_cast<int>(W::Memory) == 21 &&
           static_cast<int>(W::LinkAudio) == 22 && static_cast<int>(W::PowerBattery) == 23);
     for (const W type : {W::Overview, W::Memory, W::LinkAudio, W::PowerBattery}) {
-        CHECK(isPresetOnly(type));
+        CHECK(isReduxCard(type));
         CHECK(!hasCompactView(type) && !isProcessList(type));
-        CHECK(!isOfferedInPalette(type));
-        CHECK(!canAdd(Layout {}, type));
+        CHECK(isOfferedInPalette(type));  // the editor's Add card offers them too
+        CHECK(canAdd(Layout {}, type));
+        CHECK(!canAdd(redux, type));  // ...once: they're single-instance like the rest
         CHECK(widgetKey(type) != nullptr);
     }
     for (const W type : {W::Frame, W::Cpu, W::GpuRam, W::Power, W::Battery, W::Temp, W::CpuItems, W::RamItems,
                          W::Network, W::General, W::Classic}) {
-        CHECK(!isPresetOnly(type) && isOfferedInPalette(type));
+        CHECK(!isReduxCard(type) && isOfferedInPalette(type));
     }
     // the fork's PC cards (24, 25) stay reserved: no key here
     CHECK(widgetKey(static_cast<W>(24)) == nullptr && widgetKey(static_cast<W>(25)) == nullptr);
@@ -116,8 +117,9 @@ void testReduxLayout() {
     CHECK(matchingPreset(edited) == nullptr);
     CHECK(removeWidget(edited, {0, 2}));
     CHECK(sameTypes(edited.columns[0], {W::PowerBattery, W::Overview, W::LinkAudio}));
-    CHECK(!canAdd(edited, W::Memory));  // gone until the preset brings it back
-    CHECK(insertWidget(edited, newInstance(W::Memory, edited), 0, 1));  // a move puts it back the same way
+    CHECK(canAdd(edited, W::Memory));  // the palette brings it back
+    CHECK(insertWidget(edited, newInstance(W::Memory, edited), 0, 1));
+    CHECK(!canAdd(edited, W::Memory));
 }
 
 // The fork's own layout file (its default, with its Streaming card) loads: the Streaming card is skipped with a
