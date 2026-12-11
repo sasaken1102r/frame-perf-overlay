@@ -92,7 +92,7 @@ enum class SettingsAction {
     ProfileRename,    ///< SteamVR's keyboard for the selected profile's name
     ProfileDelete,    ///< delete the selected profile
     ProfilePreset0,   ///< live layout -> built-in layout 0-3 (ProfilePreset0 + i, layoutPresets() order; profiles
-    ProfilePreset1,   ///< untouched, active_profile cleared)
+    ProfilePreset1,   ///< untouched, active_profile cleared). The Layout page's Look tiles
     ProfilePreset2,
     ProfilePreset3,
     // Room (Attachment::Detached)
@@ -185,6 +185,17 @@ public:
     /** @return true while the editor holds a press or a drag (poll the pointer at the fast rate) */
     bool editorBusy() const { return editor_.busy(); }
 
+    /**
+     * What the Layout page's hover popover draws a widget with (see LayoutEditor::setPreviewSource): the panel's
+     * context and renderer. Reads nothing itself.
+     */
+    void setWidgetPreview(const frame_perf_overlay::WidgetContext& ctx, const frame_perf_overlay::GridRenderer* panel) {
+        editor_.setPreviewSource(ctx, panel);
+    }
+
+    /** @return true while the Layout page shows a widget's preview (redraw it as the values change) */
+    bool widgetPreviewShown() const { return page_ == SettingsPage::Layout && editor_.previewShown(); }
+
     /** Switches the page (tests, --dump-settings-png). */
     void showPage(SettingsPage page) { page_ = page; }
     /** @return the page shown */
@@ -212,6 +223,9 @@ public:
 
     /** @return the editor (tests) */
     const LayoutEditor& editor() const { return editor_; }
+
+    /** @return the Look tile drawn as in use last: a layoutPresets() index, or its size for Custom; -1 = not drawn */
+    int lookInUse() const { return lookInUse_; }
 
     /**
      * ボタンが押された。「アプリを終了」は 1 回目で確認の表示に変わり、kQuitConfirmSec 秒以内の 2 回目で Quit を返す。
@@ -308,6 +322,7 @@ private:
     SettingsAction profileArmed_ = SettingsAction::None;  ///< Use / Reset / Delete waiting for the second tap
     double profileArmedUntil_ = 0.0;
     std::vector<SettingsAction> profileDisabled_;    ///< Profiles page buttons drawn disabled (not hittable)
+    int lookInUse_ = -1;               ///< the Look tile drawn as in use (lookInUse())
     double angleStepDeg_ = 1.0;        ///< 向きのボタンの刻み（度）。「1° ずつ / 5° ずつ」で切り替える（起動中だけ覚える）
 
     /**
@@ -397,6 +412,13 @@ private:
      * log: Session Record, Direct Record, Direct Save, Crash Record.
      */
     void drawLogsPage(const Pen& pen, const UiText& text, const Config& config, const LogsUiState& logs) const;
+
+    /**
+     * The Layout page's Look row: a tile per built-in layout (Classic | Cards | Redux, ProfilePreset0 + i; a tap
+     * switches to it, two taps when the live layout has unsaved changes) and Custom (not a button: in use whenever
+     * the live layout is no built-in one). Places its buttons.
+     */
+    void drawLookCard(const Pen& pen, const UiText& text, const Config& config);
 
     /** The Profiles page: the list (left) and the selected profile's actions (right). Places its buttons. */
     void drawProfilesPage(const Pen& pen, const UiText& text, const ProfilesUiState& profiles);

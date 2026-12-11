@@ -120,20 +120,42 @@ struct UiText {
     // ---- Dashboard pages and the layout editor ----
     const char* pageLayout;          ///< page switch: the layout editor
     const char* pagePlacement;       ///< page switch: attach point, position, size, ...
-    const char* editorTitle;         ///< layout card title
-    const char* editorHint;          ///< layout card hint
-    const char* editorNewColumn;     ///< the empty lane on the right
-    const char* editorDropToRemove;  ///< palette card while a widget is dragged over it
-    const char* paletteTitle;        ///< palette card title
+    // the Look row (the built-in layouts as tiles, and Custom)
+    const char* lookTitle;           ///< "Look"
+    const char* lookHint;            ///< tapping switches at once; editing makes it Custom
+    const char* lookCustom;          ///< the Custom tile's name (the live layout is no built-in one)
+    const char* lookClassicDesc;     ///< one line under each tile's name
+    const char* lookCardsDesc;
+    const char* lookReduxDesc;
+    const char* lookCustomDesc;
+    const char* lookInUse;           ///< after a check mark on the tile in use
+    const char* lookTapAgain;        ///< a tile armed (unsaved changes would be lost): tap again
+    // the Current panel card
+    const char* editorTitle;         ///< "Current panel"
+    const char* editorHint;          ///< × / ↑↓ / tap a column's name
+    const char* editorColumnFormat;  ///< a column's header ("Column %s", fillFormat)
+    const char* editorAddTarget;     ///< after the target column's header
+    const char* editorRemoveColumn;  ///< the button that removes a column (44 px wide)
+    const char* editorAddColumn;     ///< the button that adds an empty column
+    const char* editorEmptyColumn;   ///< inside an empty column
+    const char* editorDropNewColumn; ///< the Add column button while a widget is dragged
+    const char* editorCompact;       ///< a row's Compact toggle (short)
+    // the Add card (and its popover), the selected widget's settings
+    const char* editorDropToRemove;  ///< the right card while a widget is dragged over it
+    const char* paletteTitle;        ///< "Add"
+    const char* paletteHintFormat;   ///< under the title: "%s" is the target column's name (fillFormat)
+    const char* paletteGroupCards;   ///< chip group headings
+    const char* paletteGroupRedux;
+    const char* paletteGroupWhole;   ///< Classic: the whole 0.3 panel in one
     const char* paletteNetwork;      ///< palette chip for Network (the card's title names the link)
-    const char* selectedNone;        ///< no widget selected
+    const char* previewFormat;       ///< the hover popover's title ("%s" = the widget, fillFormat)
+    const char* settingsClose;       ///< closes the selected widget's settings (back to Add)
     const char* noSettings;          ///< the selected widget has no settings
-    const char* presetOnlyNote;      ///< the selected widget is a Redux card: not in the palette, the preset brings it
-    const char* removeWidget;        ///< remove the selected widget
     const char* layoutSaved;         ///< status after an applied edit
     const char* layoutStale;         ///< status after a rejected (stale) edit
     const char* layoutSaveFailed;    ///< status after a failed save
     const char* rowCompact;          ///< the short card (off adds the extra rows)
+    const char* layoutFooter;        ///< the bottom line on the Layout page
     // ---- The Profiles page ----
     const char* pageProfiles;        ///< page switch
     const char* cardProfiles;        ///< the list's title
@@ -146,7 +168,7 @@ struct UiText {
     const char* profileRename;
     const char* profileDelete;
     const char* profileNew;
-    const char* profilePresets;      ///< heading over the built-in layouts' buttons
+    const char* profilePresetsMoved; ///< the built-in layouts are on the Layout page now
     const char* profileBuiltIn;      ///< state line: the live layout is a built-in one ("Built-in: Classic")
     const char* presetClassic;       ///< built-in layout "classic" (presetName)
     const char* presetCards;         ///< built-in layout "cards"

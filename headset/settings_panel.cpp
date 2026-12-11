@@ -61,9 +61,15 @@ constexpr double kFooterY = kCardY + kCardH + kCardGap;
 constexpr int kHeight = static_cast<int>(kFooterY + kButtonH + 54);  // 下に 1 行の説明
 constexpr double kFooterSegmentW = 240;
 constexpr double kQuitW = 230;
-// The Layout page: the lanes on the left, the palette on the right (same height as the placement cards)
+// The Layout page: the Look row on top, then Current panel (left) and Add (right), together as tall as the
+// placement cards
 constexpr double kEditorCardW = 1000;
 constexpr double kPaletteCardX = kPad + kEditorCardW + kCardGap;
+constexpr double kLookH = 84;
+constexpr double kEditY = kCardY + kLookH + 12;
+constexpr double kEditH = kCardY + kCardH - kEditY;
+constexpr double kLookLabelW = 236;  // "Look" and its hint, left of the tiles
+constexpr double kLookTileGap = 10;
 constexpr double kPageSwitchW = 560;  // four pages
 // The Logs page: the explanation on the left (no card), then a 2×2 grid of cards, one per way to log:
 // Session Record | Direct Record / Direct Save | Crash Record. Each card: name + control, description, status
@@ -562,7 +568,8 @@ bool applySettingsAction(SettingsAction action, Config& config, double angleStep
 
 SettingsPanel::SettingsPanel(const FontSet& fonts)
     : fonts_(fonts),
-      editor_({kPad, kCardY, kEditorCardW, kCardH}, {kPaletteCardX, kCardY, kWidth - kPad - kPaletteCardX, kCardH}) {
+      editor_({kPad, kEditY, kEditorCardW, kEditH}, {kPaletteCardX, kEditY, kWidth - kPad - kPaletteCardX, kEditH},
+              {0, 0, kWidth, kHeight}) {
     surface_ = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, kWidth, kHeight);
     cr_ = cairo_create(surface_);
     cairo_font_options_t* options = cairo_font_options_create();
@@ -1213,7 +1220,8 @@ void SettingsPanel::drawFooter(const Pen& pen, const UiText& text, const Config&
     } else if (!installed) {
         note = text.autostartNotInstalled;
     } else {
-        note = std::string(text.footer) + text.sentenceBreak + text.autostartNextLaunch;
+        note = std::string(page_ == SettingsPage::Layout ? text.layoutFooter : text.footer) + text.sentenceBreak +
+               text.autostartNextLaunch;
     }
     pen.text(kPad, lineY, note, fitSize(pen, note, 17, 12, maxW, bold), noteColor, bold);
 }
@@ -1516,19 +1524,9 @@ void SettingsPanel::drawProfilesPage(const Pen& pen, const UiText& text, const P
     drawProfileButton(pen, text, SettingsAction::ProfileNew, x, row1, halfW,
                       profiles.items.size() < profiles.maxProfiles, false);
     drawProfileButton(pen, text, SettingsAction::ProfileSave, x + halfW + kGap, row1, halfW, haveActive, false);
-    // The built-in layouts, one button each in layoutPresets() order (read-only: they never become profile files)
-    const double presetsLabelY = row1 + kButtonH + 34;
-    pen.text(x, presetsLabelY, text.profilePresets, fitSize(pen, text.profilePresets, 18, 12, w, false), kTextMuted);
-    const double row2 = presetsLabelY + 12;
-    const auto& presets = frame_perf_overlay::layoutPresets();
-    const int presetCount = std::min(static_cast<int>(presets.size()), kMaxPresetButtons);
-    const double pw = presetCount > 0 ? (w - (presetCount - 1) * kGap) / presetCount : w;
-    for (int i = 0; i < presetCount; ++i) {
-        const auto action = static_cast<SettingsAction>(static_cast<int>(SettingsAction::ProfilePreset0) + i);
-        drawProfileButton(pen, text, action, x + i * (pw + kGap), row2, pw, true, false);
-    }
+    // (The built-in layouts are the Layout page's Look tiles now)
 
-    double y = row2 + kButtonH + 36;
+    double y = row1 + kButtonH + 44;
     std::string state;
     Color stateColor = kTextMuted;
     if (haveActive) {
@@ -1549,12 +1547,133 @@ void SettingsPanel::drawProfilesPage(const Pen& pen, const UiText& text, const P
         pen.text(x, y, state, fitSize(pen, state, 19, 13, w, true), stateColor, true);
         y += 30;
     }
-    if (profileArmed_ == SettingsAction::ProfileUse || presetIndex(profileArmed_) >= 0) {
+    if (profileArmed_ == SettingsAction::ProfileUse) {
         pen.text(x, y, text.profileTapAgain, fitSize(pen, text.profileTapAgain, 18, 12, w, true), kDanger, true);
         y += 28;
     }
     if (!profiles.status.empty()) pen.text(x, y, profiles.status, fitSize(pen, profiles.status, 18, 12, w, false), kText);
+    // Where the built-in layouts went, then what a profile holds
+    pen.text(x, kCardY + kCardH - kCardPad - 30, text.profilePresetsMoved,
+             fitSize(pen, text.profilePresetsMoved, 16, 11, w, false), kTextMuted);
     pen.text(x, kCardY + kCardH - kCardPad, text.profileHint, fitSize(pen, text.profileHint, 16, 11, w, false), kTextMuted);
+}
+
+void SettingsPanel::drawLookCard(const Pen& pen, const UiText& text, const Config& config) {
+    cairo_t* cr = pen.cr;
+    const double x0 = kPad, y0 = kCardY, w0 = kWidth - 2 * kPad;
+    drawCard(pen, x0, y0, w0, kLookH, 20, kCard, kCard, 0);
+    // "Look" and its hint (up to two lines) on the left
+    const double lx = x0 + kCardPad;
+    pen.text(lx, y0 + 34, text.lookTitle, 22, kText, true);
+    // One sentence a line (Japanese has no spaces to wrap at): 「…。」 / "... ."
+    const std::string lookHint = text.lookHint;
+    size_t cut = lookHint.find("。");
+    size_t cutLen = 3;  // 「。」 is 3 bytes of UTF-8
+    if (cut == std::string::npos) {
+        cut = lookHint.find(". ");
+        cutLen = 1;
+    }
+    std::vector<std::string> hint = {lookHint};
+    if (cut != std::string::npos) {
+        std::string second = lookHint.substr(cut + cutLen);
+        while (!second.empty() && second[0] == ' ') second.erase(0, 1);
+        hint = {lookHint.substr(0, cut + cutLen), second};
+    }
+    double hintSize = 14;
+    for (const std::string& l : hint) hintSize = std::min(hintSize, fitSize(pen, l, 14, 10, kLookLabelW - 20, false));
+    for (size_t i = 0; i < hint.size(); ++i) pen.text(lx, y0 + 56 + i * (hintSize + 4), hint[i], hintSize, kTextMuted);
+
+    // The tiles: the built-in layouts, then Custom
+    const auto& presets = frame_perf_overlay::layoutPresets();
+    const int presetCount = std::min(static_cast<int>(presets.size()), kMaxPresetButtons);
+    const frame_perf_overlay::LayoutPreset* live = frame_perf_overlay::matchingPreset(config.layout);
+    lookInUse_ = live != nullptr ? static_cast<int>(live - presets.data()) : presetCount;
+    const double tilesX = lx + kLookLabelW;
+    const double tilesW = x0 + w0 - 10 - tilesX;
+    const int tiles = presetCount + 1;
+    const double tw = (tilesW - (tiles - 1) * kLookTileGap) / tiles;
+    const double ty = y0 + 10, th = kLookH - 20;
+    /** A thumbnail: columns of blocks, each block's weight and colour */
+    struct Block {
+        double weight;
+        Color color;
+    };
+    const Color block = hexColor(0x3b4150), textArea = hexColor(0x2a2f3a), redux = hexColor(0x5a3d66);
+    const auto thumbnail = [&](double x, double y, double w, double h, const std::string& key) {
+        pen.color(kBg);
+        pen.roundedRect(x, y, w, h, 7);
+        cairo_fill(cr);
+        const double ix = x + 4, iy = y + 4, iw = w - 8, ih = h - 8, gap = 3;
+        if (key.empty()) {  // Custom: a dashed box
+            const double dashes[] = {4, 3};
+            cairo_set_dash(cr, dashes, 2, 0);
+            strokeRounded(pen, ix + 1, iy + 1, iw - 2, ih - 2, 4, kBorder, 2);
+            cairo_set_dash(cr, nullptr, 0, 0);
+            return;
+        }
+        std::vector<std::vector<Block>> columns;
+        if (key == "classic") {
+            columns = {{{1, block}, {1, block}, {1, block}, {1.2, textArea}}};
+        } else if (key == "redux") {
+            columns = {{{2, redux}, {0.6, block}, {0.8, block}, {0.8, block}}};
+        } else {  // cards (and any later preset): two columns of three
+            columns = {{{1, block}, {1, block}, {1, block}}, {{1, block}, {1, block}, {1, block}}};
+        }
+        const double cw = (iw - (columns.size() - 1) * gap) / columns.size();
+        for (size_t c = 0; c < columns.size(); ++c) {
+            double total = 0;
+            for (const Block& b : columns[c]) total += b.weight;
+            const double unit = (ih - (columns[c].size() - 1) * gap) / total;
+            double by = iy;
+            for (const Block& b : columns[c]) {
+                pen.color(b.color);
+                pen.roundedRect(ix + c * (cw + gap), by, cw, b.weight * unit, 2.5);
+                cairo_fill(cr);
+                by += b.weight * unit + gap;
+            }
+        }
+    };
+    const auto tile = [&](double x, const std::string& key, const std::string& name, const char* desc, bool inUse,
+                          SettingsAction action) {
+        const bool button = action != SettingsAction::None;
+        const bool armed = button && profileArmed_ == action;
+        const bool pressed = button && pressed_ == action;
+        const bool hovered = button && hover_ == action;
+        pen.color(inUse ? blendColor(kAccent, kCard, 0.16) : (pressed || hovered ? kControlHover : kControl));
+        pen.roundedRect(x, ty, tw, th, 14);
+        cairo_fill(cr);
+        if (armed || inUse || pressed) {
+            strokeRounded(pen, x + 1, ty + 1, tw - 2, th - 2, 14, armed ? kDanger : kAccent, 2);
+        }
+        thumbnail(x + 10, ty + 8, 40, th - 16, key);
+        const double tx = x + 62;
+        const double right = x + tw - 12;
+        double nameRight = right;
+        if (inUse) {
+            // "✓ In use" on the name's line, right
+            const double size = 13;
+            const double w = pen.measure(text.lookInUse, size, true);
+            pen.text(right, ty + 27, text.lookInUse, size, kAccentText, true, true);
+            drawCheck(cr, right - w - 9, ty + 22, 11, kAccentText);
+            nameRight = right - w - 22;
+        }
+        pen.text(tx, ty + 28, name, fitSize(pen, name, 18, 13, nameRight - tx, true), kText, true);
+        const std::string line = armed ? text.lookTapAgain : desc;
+        pen.text(tx, ty + 50, line, fitSize(pen, line, 13, 10, right - tx, armed), armed ? kDanger : kTextMuted, armed);
+    };
+    for (int i = 0; i < presetCount; ++i) {
+        const auto action = static_cast<SettingsAction>(static_cast<int>(SettingsAction::ProfilePreset0) + i);
+        const double x = tilesX + i * (tw + kLookTileGap);
+        placeFooterButton(action, x, ty, tw, th);
+        const std::string key = presets[static_cast<size_t>(i)].key;
+        const char* desc = key == "classic" ? text.lookClassicDesc
+                           : key == "cards" ? text.lookCardsDesc
+                           : key == "redux" ? text.lookReduxDesc
+                                            : "";
+        tile(x, key, presetName(text, key), desc, live == &presets[static_cast<size_t>(i)], action);
+    }
+    tile(tilesX + presetCount * (tw + kLookTileGap), "", text.lookCustom, text.lookCustomDesc, live == nullptr,
+         SettingsAction::None);
 }
 
 void SettingsPanel::drawLogsPage(const Pen& pen, const UiText& text, const Config& config,
@@ -1757,7 +1876,10 @@ void SettingsPanel::render(const Config& config, const AutostartStatus& autostar
     }
     if (page_ == SettingsPage::Logs) drawLogsPage(pen, t, config, logs);
     drawFooter(pen, t, config, autostart);
-    if (page_ == SettingsPage::Layout) editor_.render(pen, t);  // last: a dragged card is drawn over everything
+    if (page_ == SettingsPage::Layout) {
+        drawLookCard(pen, t, config);
+        editor_.render(pen, t);  // last: a dragged row and the hover popover go over everything
+    }
 
     cairo_surface_flush(surface_);
 }

@@ -41,6 +41,7 @@
 #include <fstream>
 #include <iterator>
 #include <limits>
+#include <memory>
 #include <string>
 #include <thread>
 #include <vector>
@@ -96,6 +97,7 @@ struct Options {
     std::string previewPage;             ///< --dump-settings-png: placement (default), layout, profiles or logs
     int previewSelectColumn = -1;        ///< --dump-settings-png --preview-page layout: tap this card first
     int previewSelectIndex = -1;
+    std::string previewHover;            ///< --dump-settings-png --preview-page layout: hover this chip (a layout key)
     bool fakeFrames = false;
     bool fakeWarnings = false;
     double fakeFps = 0.0;
@@ -224,7 +226,10 @@ void printUsage() {
         "      --preview-update S     draw the update check in this state (uptodate / checking / available / manual /\n"
         "                             confirm / installing / installed / checkfailed / installfailed; default uptodate)\n"
         "      --preview-page P       placement (default), layout, profiles or logs\n"
-        "      --preview-select C,I   with --preview-page layout: select the card at column C, index I (from 0)\n"
+        "      --preview-select C,I   with --preview-page layout: open the settings of the widget at column C, index I\n"
+        "                             (from 0)\n"
+        "      --preview-hover KEY    with --preview-page layout: hover the Add chip of widget KEY (frame, classic, ...)\n"
+        "                             to show its preview, drawn with a few readings taken for it\n"
         "  --language ja|en     for the PNGs: draw in this language instead of the config's\n"
         "  --config PATH        config file (default ~/.config/frame-perf-overlay/config.json)\n"
         "  --verbose            while running as an overlay, log the values every few seconds\n"
@@ -292,6 +297,13 @@ bool parseOptions(int argc, char** argv, Options& options) {
         } else if (arg == "--preview-select" && hasNext) {
             if (std::sscanf(argv[++i], "%d,%d", &options.previewSelectColumn, &options.previewSelectIndex) != 2) {
                 std::fprintf(stderr, "--preview-select wants COLUMN,INDEX (from 0)\n");
+                return false;
+            }
+        } else if (arg == "--preview-hover" && hasNext) {
+            options.previewHover = argv[++i];
+            frame_perf_overlay::WidgetType check = frame_perf_overlay::WidgetType::None;
+            if (!frame_perf_overlay::parseWidgetKey(options.previewHover, check)) {
+                std::fprintf(stderr, "--preview-hover wants a widget key (frame, cpu, classic, overview, ...)\n");
                 return false;
             }
         } else if (arg == "--language" && hasNext) {
@@ -865,14 +877,53 @@ int runDumpSettingsPng(const Options& options) {
         logs.lastCard =
             frame_perf_overlay::slog::shortCard(fakeLogSession(), frame_perf_overlay::sessionLogColumns(), wt);
     }
+    // --preview-hover: a few readings for that widget alone (the dump reads what it shows; the dashboard itself
+    // never wakes a source for a preview), and a fake frame so the frame cards have numbers
+    Sensors sensors;
+    frame_perf_overlay::MetricStore store;
+    frame_perf_overlay::Scheduler scheduler;
+    std::unique_ptr<SensorBridge> bridge;
+    std::unique_ptr<HideRules> hideRules;
+    if (options.previewPage == "layout" && !options.previewHover.empty()) {
+        frame_perf_overlay::WidgetInstance hovered;
+        frame_perf_overlay::parseWidgetKey(options.previewHover, hovered.type);
+        frame_perf_overlay::Layout alone;
+        alone.columns.push_back({{hovered}});
+        sensors.discover();
+        bridge = std::make_unique<SensorBridge>(sensors, nullptr, store);
+        hideRules = std::make_unique<HideRules>(hideRulesPath(options.configPath));
+        bridge->setHideRules(hideRules.get());
+        bridge->registerSources(scheduler);
+        applyLayout(alone, scheduler, *bridge);
+        scheduler.setUpdateInterval(updateIntervalSec(config));
+        scheduler.setDemand(offlineDemand());
+        const double start = nowSeconds();
+        for (int k = 0; k < 3; ++k) {
+            if (k > 0) sleepInterruptible(updateIntervalSec(config));
+            const double t = nowSeconds();
+            scheduler.runDue(t);
+            storeFakeFrame(store, fakeFrameStats(t - start, 0), t);
+            storeFakeSession(store, false, t);
+        }
+        panel.setWidgetPreview(widgetContext(config, store, nowSeconds(), *bridge), nullptr);
+    }
     panel.render(config, autostartView, updateView, profilesView, logs);
     if (options.previewPage == "layout" && options.previewSelectColumn >= 0) {
-        // Tap a card so the palette shows its settings (the first render synced the editor's cards)
+        // Tap a row's name so the right card shows its settings (the first render synced the editor's rows)
         for (const LayoutEditor::CardBox& card : panel.editor().cards()) {
             if (card.ref.column != options.previewSelectColumn || card.ref.index != options.previewSelectIndex) continue;
-            const double x = card.rect.x + card.rect.w / 2, y = card.rect.y + card.rect.h / 2;
+            const double x = card.rect.x + 20, y = card.rect.y + card.rect.h / 2;
             panel.pointerDown(x, y, 0.0);
             panel.pointerUp(x, y);
+            panel.render(config, autostartView, updateView, profilesView, logs);
+        }
+    }
+    if (options.previewPage == "layout" && !options.previewHover.empty()) {
+        frame_perf_overlay::WidgetType type = frame_perf_overlay::WidgetType::None;
+        frame_perf_overlay::parseWidgetKey(options.previewHover, type);
+        for (const auto& [chip, r] : panel.editor().chips()) {
+            if (chip != type) continue;
+            panel.pointerMove(r.x + r.w / 2, r.y + r.h / 2);
             panel.render(config, autostartView, updateView, profilesView, logs);
         }
     }
@@ -1620,6 +1671,8 @@ int runOverlay(const Options& options) {
 
         if (metricsTick) {
             settingsDirty |= settings.tick(loopStart);  // "press again to quit" expiry
+            // A widget's preview on the Layout page follows the values (2 Hz, only while it shows)
+            if (settingsVisible && settings.widgetPreviewShown()) settingsDirty = true;
             settingsDirty |= autostart.poll();          // reap systemctl if it finished
             // Whether the tab is actually visible (the dashboard being open isn't enough)
             const SettingsVisibility visibility = vr.settingsVisibility();
@@ -1706,6 +1759,8 @@ int runOverlay(const Options& options) {
         // drag made on the old version
         if (settingsVisible) settingsDirty |= settings.syncLayout(config.layout);
         if (settingsVisible && (settingsDirty || !settingsWasVisible)) {
+            // The Layout page's hover popover draws with what the panel has (it reads nothing itself)
+            settings.setWidgetPreview(widgetContext(config, store, nowSeconds(), bridge), &renderer);
             settings.render(config, autostart.status(), updater.status(), profilesUi, sessions.ui());
             vr.submitSettings(settings.toRgba().data());
             settingsDirty = false;
