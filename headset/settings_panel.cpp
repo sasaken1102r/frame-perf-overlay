@@ -6,6 +6,7 @@
 #include "i18n.h"
 #include "layout.h"  // layoutPresets
 #include "placement.h"
+#include "text_wrap.h"
 #include "theme.h"
 
 #include <cairo.h>
@@ -331,26 +332,13 @@ bool sameDisplaySettings(const Config& a, const Config& b) {
            a.crashRecorder == b.crashRecorder;
 }
 
-/** Splits text into lines no wider than maxW (greedy, at spaces). */
+/**
+ * Splits text into lines no wider than maxW (greedy). Breaks at spaces and, for Japanese, between characters
+ * (never before 、。」）etc., never after 「（); ASCII words stay whole. See core/render/text_wrap.h.
+ */
 std::vector<std::string> wrapText(const Pen& pen, const std::string& text, double size, double maxW, bool bold) {
-    std::vector<std::string> lines;
-    std::string line;
-    size_t pos = 0;
-    while (pos < text.size()) {
-        size_t space = text.find(' ', pos);
-        if (space == std::string::npos) space = text.size();
-        const std::string word = text.substr(pos, space - pos);
-        const std::string candidate = line.empty() ? word : line + " " + word;
-        if (!line.empty() && pen.measure(candidate, size, bold) > maxW) {
-            lines.push_back(line);
-            line = word;
-        } else {
-            line = candidate;
-        }
-        pos = space + 1;
-    }
-    if (!line.empty()) lines.push_back(line);
-    return lines;
+    return frame_perf_overlay::wrapLines(text, maxW,
+                                         [&](const std::string& s) { return pen.measure(s, size, bold); });
 }
 
 /** Shortens a line until it and a trailing "…" fit in maxW (whole UTF-8 characters, trailing spaces dropped). */

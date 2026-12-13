@@ -172,7 +172,7 @@ if(BUILD_TESTING)
   endforeach()
 
   # core/render/: the widgets and the grid
-  foreach(name render-grid render-rate-text)
+  foreach(name render-grid render-rate-text render-text-wrap)
     string(REPLACE "-" "_" file ${name})
     add_executable(${name}-test tests/${file}_test.cpp)
     target_compile_options(${name}-test PRIVATE -Wall -Wextra)
