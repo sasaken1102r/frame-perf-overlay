@@ -16,7 +16,7 @@ The panel is a grid of widgets (Classic, Frame, Power, Temp, CPU, GPU & RAM, Net
 
 ![The Layout page of the settings tab in the SteamVR dashboard](docs/images/settings-en.png)
 
-These images were written out by the app itself (`--dump-png` / `--dump-settings-png`), not captured inside the headset. The panel images show the **Cards** built-in layout, and their numbers are sample values. The settings image shows the **Layout** page with **Cards** on and Temp's settings open.
+These images were written out by the app itself (`--dump-png` / `--dump-settings-png`), not captured inside the headset. The panel images show the default **Classic** layout, and their numbers are sample values. The settings image shows the **Layout** page with **Cards** on and Temp's settings open.
 
 ## What it shows
 
