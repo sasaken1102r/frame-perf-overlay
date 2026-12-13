@@ -21,6 +21,27 @@ sh vendor/frame-updater/verify.sh
 cmake -G Ninja -S . -B "$build_dir" -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF
 cmake --build "$build_dir" --clean-first
 
+# Frame の上でビルドすると、Frame の SteamOS の glibc にリンクされる。新しい関数を使うと、
+# 古い SteamOS（安定版 0.4.5 は glibc 2.39）で起動しなくなるので、要る版に上限を付けて止める。
+# 0.4.0 の実行ファイルが要るのは GLIBC_2.38・GLIBCXX_3.4.29 まで（上限は frameeyeosc とそろえた）
+max_glibc=2.38
+max_glibcxx=3.4.30
+max_cxxabi=1.3.9
+for prefix in GLIBC GLIBCXX CXXABI; do
+    case "$prefix" in
+        GLIBC) max="$max_glibc" ;;
+        GLIBCXX) max="$max_glibcxx" ;;
+        CXXABI) max="$max_cxxabi" ;;
+    esac
+    need="$(objdump -T "$build_dir/$name" | grep -o "${prefix}_[0-9.]*" | sed "s/^${prefix}_//" | sort -uV | tail -n 1 || true)"
+    [[ -n "$need" ]] || continue
+    if [[ "$(printf '%s\n%s\n' "$need" "$max" | sort -V | tail -n 1)" != "$max" ]]; then
+        echo "$build_dir/$name needs ${prefix}_$need, newer than $max: it won't start on older SteamOS" >&2
+        exit 1
+    fi
+    echo "$build_dir/$name: ${prefix}_$need"
+done
+
 version="$("$build_dir/$name" --version | awk '{print $2}')"
 if [[ -z "$version" || "$version" == "unknown" ]]; then
     echo "Could not read the version from $build_dir/$name --version" >&2
